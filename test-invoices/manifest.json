@@ -1,0 +1,36 @@
+[
+  {
+    "order": 1,
+    "file": "01_clean_gst_intrastate.pdf",
+    "expectedVerdict": "SAFE_TO_APPROVE",
+    "expectedIssues": [],
+    "note": "Clean digital PDF, CGST+SGST, mixed 12% and 18% lines. Upload FIRST (later duplicates refer to it)."
+  },
+  {
+    "order": 4,
+    "file": "04_scan_noisy.jpg",
+    "expectedVerdict": "NEEDS_REVIEW",
+    "expectedIssues": [
+      "low_confidence_possible"
+    ],
+    "note": "Scan-style JPG: slight rotation, blur, noise, dust. Values are correct on the page; verdict depends on model confidence. SAFE is also acceptable if every field is read correctly."
+  },
+  {
+    "order": 6,
+    "file": "06_math_error_total.pdf",
+    "expectedVerdict": "NEEDS_REVIEW",
+    "expectedIssues": [
+      "total_math"
+    ],
+    "note": "Printed grand total (76,756.00) is 1,000.00 higher than taxable + tax (75,756.00). Line math is correct; only the grand total is wrong."
+  },
+  {
+    "order": 8,
+    "file": "08_exact_duplicate_of_01.pdf",
+    "expectedVerdict": "BLOCKED",
+    "expectedIssues": [
+      "duplicate_file"
+    ],
+    "note": "Byte-identical copy of 01. Same sha256 hash."
+  }
+]

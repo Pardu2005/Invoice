@@ -1,0 +1,12 @@
+{
+  "out": "./drizzle",
+  "schema": "./lib/schema.ts",
+  "dialect": "turso",
+  "driver": "turso",
+  "dbCredentials": {
+    "url": "file:./db/local.db",
+    "authToken": ""
+  },
+  "strict": true,
+  "verbose": true
+}

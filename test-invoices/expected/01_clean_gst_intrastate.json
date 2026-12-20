@@ -1,0 +1,58 @@
+{
+  "file": "01_clean_gst_intrastate.pdf",
+  "documentType": "single",
+  "expectedVerdict": "SAFE_TO_APPROVE",
+  "expectedIssues": [],
+  "note": "Clean digital PDF, CGST+SGST, mixed 12% and 18% lines. Upload FIRST (later duplicates refer to it).",
+  "synthetic": true,
+  "fields": {
+    "vendorName": "Kaveri Stationers Pvt Ltd",
+    "vendorTaxId": "36AABCK4821M1Z7",
+    "invoiceNumber": "KS/2026-27/0412",
+    "invoiceDate": "2026-11-24",
+    "dueDate": "2026-12-24",
+    "currency": "INR",
+    "orderId": null,
+    "subtotalMinor": 4679000,
+    "taxAmountMinor": 602280,
+    "totalAmountMinor": 5281280,
+    "lineItems": [
+      {
+        "description": "A4 copier paper 75 gsm, ream",
+        "code": "4802",
+        "quantity": 120,
+        "unitPriceMinor": 28500,
+        "grossMinor": 3420000,
+        "discountMinor": 0,
+        "taxableMinor": 3420000,
+        "taxRatePercent": 12,
+        "taxMinor": 410400,
+        "lineTotalMinor": 3830400
+      },
+      {
+        "description": "Ball pens, box of 50",
+        "code": "9608",
+        "quantity": 20,
+        "unitPriceMinor": 34000,
+        "grossMinor": 680000,
+        "discountMinor": 0,
+        "taxableMinor": 680000,
+        "taxRatePercent": 18,
+        "taxMinor": 122400,
+        "lineTotalMinor": 802400
+      },
+      {
+        "description": "Box files, large",
+        "code": "4820",
+        "quantity": 60,
+        "unitPriceMinor": 9650,
+        "grossMinor": 579000,
+        "discountMinor": 0,
+        "taxableMinor": 579000,
+        "taxRatePercent": 12,
+        "taxMinor": 69480,
+        "lineTotalMinor": 648480
+      }
+    ]
+  }
+}

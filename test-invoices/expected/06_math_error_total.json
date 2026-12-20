@@ -1,0 +1,60 @@
+{
+  "file": "06_math_error_total.pdf",
+  "documentType": "single",
+  "expectedVerdict": "NEEDS_REVIEW",
+  "expectedIssues": [
+    "total_math"
+  ],
+  "note": "Printed grand total (76,756.00) is 1,000.00 higher than taxable + tax (75,756.00). Line math is correct; only the grand total is wrong.",
+  "synthetic": true,
+  "fields": {
+    "vendorName": "Sutlej Cleaning Services",
+    "vendorTaxId": "36AAGFS6648N1ZB",
+    "invoiceNumber": "SCS/1182",
+    "invoiceDate": "2026-11-30",
+    "dueDate": "2026-12-30",
+    "currency": "INR",
+    "orderId": null,
+    "subtotalMinor": 6420000,
+    "taxAmountMinor": 1155600,
+    "totalAmountMinor": 7675600,
+    "lineItems": [
+      {
+        "description": "Monthly cleaning contract, council hall",
+        "code": "9985",
+        "quantity": 1,
+        "unitPriceMinor": 4800000,
+        "grossMinor": 4800000,
+        "discountMinor": 0,
+        "taxableMinor": 4800000,
+        "taxRatePercent": 18,
+        "taxMinor": 864000,
+        "lineTotalMinor": 5664000
+      },
+      {
+        "description": "Floor polishing, per room",
+        "code": "9985",
+        "quantity": 8,
+        "unitPriceMinor": 125000,
+        "grossMinor": 1000000,
+        "discountMinor": 0,
+        "taxableMinor": 1000000,
+        "taxRatePercent": 18,
+        "taxMinor": 180000,
+        "lineTotalMinor": 1180000
+      },
+      {
+        "description": "Consumables supply",
+        "code": "3402",
+        "quantity": 1,
+        "unitPriceMinor": 620000,
+        "grossMinor": 620000,
+        "discountMinor": 0,
+        "taxableMinor": 620000,
+        "taxRatePercent": 18,
+        "taxMinor": 111600,
+        "lineTotalMinor": 731600
+      }
+    ]
+  }
+}

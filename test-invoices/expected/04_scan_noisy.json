@@ -1,0 +1,60 @@
+{
+  "file": "04_scan_noisy.jpg",
+  "documentType": "single",
+  "expectedVerdict": "NEEDS_REVIEW",
+  "expectedIssues": [
+    "low_confidence_possible"
+  ],
+  "note": "Scan-style JPG: slight rotation, blur, noise, dust. Values are correct on the page; verdict depends on model confidence. SAFE is also acceptable if every field is read correctly.",
+  "synthetic": true,
+  "fields": {
+    "vendorName": "Godavari Office Furniture Co",
+    "vendorTaxId": "36AAACG3305L1Z9",
+    "invoiceNumber": "GOF/0197",
+    "invoiceDate": "2026-12-07",
+    "dueDate": "2027-01-06",
+    "currency": "INR",
+    "orderId": null,
+    "subtotalMinor": 16060000,
+    "taxAmountMinor": 2890800,
+    "totalAmountMinor": 18950800,
+    "lineItems": [
+      {
+        "description": "Executive chair, high back",
+        "code": "9401",
+        "quantity": 12,
+        "unitPriceMinor": 685000,
+        "grossMinor": 8220000,
+        "discountMinor": 0,
+        "taxableMinor": 8220000,
+        "taxRatePercent": 18,
+        "taxMinor": 1479600,
+        "lineTotalMinor": 9699600
+      },
+      {
+        "description": "Steel filing cabinet, 4 drawer",
+        "code": "9403",
+        "quantity": 6,
+        "unitPriceMinor": 940000,
+        "grossMinor": 5640000,
+        "discountMinor": 0,
+        "taxableMinor": 5640000,
+        "taxRatePercent": 18,
+        "taxMinor": 1015200,
+        "lineTotalMinor": 6655200
+      },
+      {
+        "description": "Visitor chair, set of 2",
+        "code": "9401",
+        "quantity": 10,
+        "unitPriceMinor": 220000,
+        "grossMinor": 2200000,
+        "discountMinor": 0,
+        "taxableMinor": 2200000,
+        "taxRatePercent": 18,
+        "taxMinor": 396000,
+        "lineTotalMinor": 2596000
+      }
+    ]
+  }
+}
