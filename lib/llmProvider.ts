@@ -14,8 +14,9 @@ const ALLOWED_MIME_TYPES = [
   "image/webp",
 ];
 
-// Extraction timeout in milliseconds (free-tier caveat: Gemini may take long)
-const EXTRACTION_TIMEOUT_MS = 150_000;
+// Extraction timeout in milliseconds. Observed real calls took up to ~161s; Vercel
+// Hobby (Fluid Compute) allows 300s and the upload route sets maxDuration = 300.
+const EXTRACTION_TIMEOUT_MS = 240_000;
 
 // Retry configuration for HTTP 429/503 errors
 const HTTP_RETRY_MAX = 5;

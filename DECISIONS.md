@@ -39,9 +39,11 @@ A running log of the decisions that shape the tool. Each one says what was decid
   config: { responseMimeType: "application/json", temperature: 0 } })`. Optional
   `LLM_THINKING_LEVEL` / `LLM_THINKING_BUDGET` env vars add a `thinkingConfig` without changing
   the default shape.
-- **Retries/timeout**: 150 s per extraction (`EXTRACTION_TIMEOUT_MS`), HTTP 429/503 retried up to
+- **Retries/timeout**: 240 s per extraction (`EXTRACTION_TIMEOUT_MS`), HTTP 429/503 retried up to
   5 attempts with backoff (respecting a `retryDelay` hint, capped), network errors up to 3
   attempts. JSON is parsed once; Zod validation failures are not retried.
+- **Failed extractions don't block retries**: rows with status `extraction_failed` are excluded
+  from all duplicate lookups, so a timed-out attempt does not make the clerk's retry BLOCKED.
 - **Provider interface**: `ExtractionProvider` allows swapping providers via `LLM_PROVIDER`;
   tests inject a stub provider (only in automated tests — never used by the app).
 - **Free-tier caveat**: Gemini free-tier inputs may be used to improve Google products; documented

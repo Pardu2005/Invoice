@@ -166,7 +166,7 @@ npm run build
    No build-time secrets are needed; all are read at request time.
 4. **Function duration**: `app/api/invoices/route.ts` exports `maxDuration = 300`. Vercel Hobby
    with Fluid Compute (default) allows up to 300 s; the worst real extraction observed during
-   development was ~161 s. The Gemini provider has its own 150 s timeout and retry policy.
+   development was ~161 s. The Gemini provider has its own 240 s timeout and retry policy.
 5. **Smoke test** the deployment:
    - `GET /` renders the upload page.
    - Upload `test-invoices/01_clean_gst_intrastate.pdf` → 201, `verdict: SAFE_TO_APPROVE`, then

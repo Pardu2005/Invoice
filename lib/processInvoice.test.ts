@@ -134,8 +134,20 @@ describe("processInvoice", () => {
     const firstResult = await processInvoice(input, { provider: fakeProvider, db: tempDb });
     expect(firstResult.verdict).toBe("SAFE_TO_APPROVE");
 
-    const secondResult = await processInvoice(input, { provider: fakeProvider, db: tempDb });
+    // The exact-file duplicate is caught before any LLM call.
+    let secondExtractCalls = 0;
+    const countingProvider = {
+      extract: async (input: any) => {
+        secondExtractCalls += 1;
+        return fakeProvider.extract(input);
+      },
+    };
+    const secondResult = await processInvoice(input, {
+      provider: countingProvider,
+      db: tempDb,
+    });
 
+    expect(secondExtractCalls).toBe(0);
     expect(secondResult.verdict).toBe("BLOCKED");
     expect(secondResult.status).toBe("blocked");
     expect(secondResult.duplicateType).toBe("fileHash");
@@ -231,5 +243,27 @@ describe("processInvoice", () => {
 
     expect(second.verdict).toBe("SAFE_TO_APPROVE");
     expect(second.duplicateType).toBeUndefined();
+  });
+
+  it("7. a failed extraction does not block a later retry of the same bytes as a duplicate", async () => {
+    const throwingProvider = {
+      extract: async () => {
+        throw new Error("Simulated extraction failure");
+      },
+    };
+    const input = {
+      bytes: Buffer.from("retry-after-failure"),
+      mimeType: "application/pdf",
+      fileName: "retry.pdf",
+    };
+
+    const failed = await processInvoice(input, { provider: throwingProvider as any, db: tempDb });
+    expect(failed.status).toBe("extraction_failed");
+    expect(failed.verdict).toBe("NEEDS_REVIEW");
+
+    const retried = await processInvoice(input, { provider: fakeProvider, db: tempDb });
+    expect(retried.status).toBe("pending");
+    expect(retried.verdict).toBe("SAFE_TO_APPROVE");
+    expect(retried.duplicateType).toBeUndefined();
   });
 });

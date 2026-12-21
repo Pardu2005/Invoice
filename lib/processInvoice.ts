@@ -33,18 +33,22 @@ export function buildDuplicateCheckContext(
     totalAmount: invoices.totalAmount,
     currency: invoices.currency,
     verdict: invoices.verdict,
+    extractionJson: invoices.extractionJson,
   };
 
   return {
     lookupByFileHash: async (hash: string) => {
+      // An extraction_failed row is not a real previous invoice; do not let a
+      // failed attempt block a later retry of the same file as a duplicate.
+      const conditions = [
+        eq(invoices.fileHash, hash),
+        ne(invoices.status, "extraction_failed"),
+      ];
+      if (excludeId) conditions.push(ne(invoices.id, excludeId));
       const rows = await queryDb
         .select(selectRow)
         .from(invoices)
-        .where(
-          excludeId
-            ? and(eq(invoices.fileHash, hash), ne(invoices.id, excludeId))
-            : eq(invoices.fileHash, hash)
-        );
+        .where(and(...conditions));
 
       if (rows.length === 0) return { exists: false, previousInvoice: null };
       return { exists: true, previousInvoice: rows[0] };
@@ -61,6 +65,7 @@ export function buildDuplicateCheckContext(
           and(
             eq(invoices.vendorNameNormalized, vendorNormalized),
             eq(invoices.invoiceNumberNormalized, invoiceNumberNormalized),
+            ne(invoices.status, "extraction_failed"),
             ...(excludeId ? [ne(invoices.id, excludeId)] : [])
           )
         );
@@ -91,6 +96,7 @@ export function buildDuplicateCheckContext(
             eq(invoices.totalAmount, totalMinor),
             gte(invoices.invoiceDate, fromStr),
             lte(invoices.invoiceDate, toStr),
+            ne(invoices.status, "extraction_failed"),
             ...(excludeId ? [ne(invoices.id, excludeId)] : [])
           )
         );
@@ -172,6 +178,61 @@ export async function processInvoice(
   // b) Resolve database and duplicate-check context
   const database = deps?.db ?? db;
   const context = buildDuplicateCheckContext(database);
+
+  // b2) Exact same file already uploaded -> BLOCKED without calling the LLM.
+  // Identical bytes cannot yield a different invoice, so reuse the earlier
+  // extraction for display and record a new blocked row + audit entry.
+  const fileDup = await context.lookupByFileHash(hash);
+  if (fileDup?.exists && fileDup.previousInvoice) {
+    const prev = fileDup.previousInvoice;
+    const rowId = crypto.randomUUID();
+    const dupChecks = [
+      {
+        id: "duplicate-file",
+        severity: "error" as const,
+        message: "This exact file was already uploaded",
+        fieldsInvolved: ["fileHash"],
+      },
+    ];
+    await database.insert(invoices).values({
+      id: rowId,
+      fileName: input.fileName,
+      mimeType: input.mimeType,
+      fileData: input.bytes.toString("base64"),
+      fileHash: hash,
+      vendorNameNormalized: prev.vendorNameNormalized ?? "",
+      invoiceNumberNormalized: prev.invoiceNumberNormalized ?? "",
+      invoiceDate: prev.invoiceDate ?? "",
+      totalAmount: prev.totalAmount ?? 0,
+      currency: prev.currency ?? "",
+      extractionJson: prev.extractionJson ?? null,
+      verdict: "BLOCKED",
+      verdictReasonsJson: JSON.stringify(dupChecks),
+      status: "blocked",
+    });
+    await database.insert(auditLog).values({
+      invoiceId: rowId,
+      action: "uploaded",
+      detailsJson: JSON.stringify({
+        fileHash: hash,
+        fileName: input.fileName,
+        verdict: "BLOCKED",
+        duplicateType: "fileHash",
+        duplicateOf: prev.id,
+      }),
+    });
+    return {
+      id: rowId,
+      fileHash: hash,
+      vendorNameNormalized: prev.vendorNameNormalized ?? "",
+      invoiceNumberNormalized: prev.invoiceNumberNormalized ?? "",
+      totalAmount: prev.totalAmount ?? 0,
+      invoiceDate: prev.invoiceDate ?? "",
+      verdict: "BLOCKED" as const,
+      status: "blocked" as const,
+      duplicateType: "fileHash" as string | undefined,
+    };
+  }
 
   // c) Provider: use injected provider or create the Gemini provider
   const provider =
