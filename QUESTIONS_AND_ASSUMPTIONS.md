@@ -60,8 +60,9 @@ currency code.
 6. **Normalisation is exact, not fuzzy** — vendor lowercase/punctuation-stripped; invoice number
    lowercase with leading zeros stripped and non-alphanumerics removed.
 7. **Re-check excludes self** — editing an invoice never flags it as its own duplicate.
-8. **No extraction cache** — re-uploading identical bytes runs extraction again and is then
-   BLOCKED by hash.
+8. **Exact-file duplicate short-circuit** — re-uploading byte-identical content is BLOCKED on the
+   SHA-256 hash before calling the model, and the new row reuses the earlier extraction for
+   display. Different bytes always get a fresh extraction.
 
 ### Technical
 
@@ -81,7 +82,9 @@ currency code.
 
 - Poor scans (blurry, rotated, low contrast) can be misread or flagged low-confidence.
 - Duplicate matching is exact after normalisation; no fuzzy vendor matching, no PO matching.
-- Real-model testing covers only the synthetic INR/GST set; 04 noisy scan was not run with the
-  real model.
+- Real-model testing covers only the synthetic INR/GST set (all four starter invoices were run
+  through the real API: 01 SAFE, 04 SAFE after a 503 retry, 06 NEEDS_REVIEW `total-math`, 08
+  BLOCKED duplicate). On the noisy scan `04` the model self-reported 0.98–0.99 confidence, so low
+  confidence did not fire; all fields were correct, but confidence is not calibrated.
 - Uploaded file bytes are stored base64 in the database for preview.
 - Free-tier Gemini inputs may be used to improve Google products.

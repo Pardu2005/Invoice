@@ -12,8 +12,11 @@ Only real runs are recorded here, with raw terminal output. Anything not execute
 | Real Gemini extraction via local API, `01_clean_gst_intrastate.pdf` | PASS — `SAFE_TO_APPROVE` in 174 s |
 | Exact duplicate `08_exact_duplicate_of_01.pdf` via local API | PASS — `BLOCKED` (`fileHash`) in 0.068 s, no LLM call |
 | Edit re-check, approve, override, reject via local API | PASS |
-| Real Gemini extraction, `06_math_error_total.pdf` via local API | NOT COMPLETED — Gemini returned 503 three times; client timed out at 280 s during retry backoff |
-| Real Gemini extraction, `04_scan_noisy.jpg` | NOT RUN YET |
+| Real Gemini extraction, `04_scan_noisy.jpg` via local API | PASS — `SAFE_TO_APPROVE` in 127.8 s; every field matched ground truth; model reported high confidence despite noise (manifest says SAFE acceptable if fields correct) |
+| Real Gemini extraction, `06_math_error_total.pdf` via local API | PASS — `NEEDS_REVIEW` with `total-math` in 88.9 s (first attempt hit a 503 storm, see 5j) |
+| UI pages + file endpoint via local production server | PASS — `/`, `/invoices`, `/invoices/[id]`, `/file` all HTTP 200 |
+| `npm run lint` | FAIL — pre-existing `no-explicit-any` / `require()` issues, see section 8 (not a gate) |
+| Real Gemini extraction, `04_scan_noisy.jpg` | PASS — see 5l |
 | Turso production migration | NOT RUN YET — no production credentials |
 | Vercel deploy + deployed smoke test | NOT RUN YET — not deployed from this environment |
 | Browser E2E test | NOT RUN YET — no Playwright suite |
@@ -34,8 +37,8 @@ Command: `npm test -- --run`
 
  Test Files  5 passed (5)
       Tests  73 passed (73)
-   Start at  17:59:24
-   Duration  5.03s (import 52%, tests 38%, transform 8%, worker 1%)
+   Start at  18:15:41
+   Duration  2.32s (import 55%, tests 42%, transform 2%, worker 1%)
 ```
 
 Covers: deterministic checks + normalisation (`lib/checks.test.ts`), verdict rules
@@ -169,17 +172,23 @@ curl.exe -s --max-time 280 -w "`nHTTP %{http_code} in %{time_total}s`n" -F "file
 HTTP 201 in 174.031690s
 ```
 
-Detail check (`GET /api/invoices/bc1ca8b5-...`):
+Detail check (`GET /api/invoices/bc1ca8b5-...`, selected fields, re-queried after the edit/approve/reject
+smoke tests so the audit list includes those later actions):
 ```
-vendor: "Kaveri Stationers Pvt Ltd"
-invoiceNumber: "KS/2026-27/0412"
-date: "2026-11-24"
-currency: "INR"
-total: 52812.8
-verdict: "SAFE_TO_APPROVE"
-status: "pending"
-checks: []
-audit: [ { "action": "uploaded", "details": { "verdict": "SAFE_TO_APPROVE", ... } } ]
+{
+ "vendor": "Kaveri Stationers Pvt Ltd",
+ "invoiceNumber": "KS/2026-27/0412",
+ "invoiceDate": "2026-11-24",
+ "currency": "INR",
+ "subtotal": 46790,
+ "taxAmount": 6022.8,
+ "totalAmount": 52812.8,
+ "totalMinor": 5281280,
+ "verdict": "SAFE_TO_APPROVE",
+ "status": "pending",
+ "checks": [],
+ "audit": ["uploaded","edited","edited","rejected","edited","edited","approved","rejected","edited","edited"]
+}
 ```
 Extraction matched the expected ground truth for `01` (mixed 12%/18% GST lines, CGST+SGST).
 
@@ -190,6 +199,11 @@ curl.exe -s -w "`nHTTP %{http_code} in %{time_total}s`n" -F "file=@test-invoices
 
 {"id":"56dd159b-3382-4102-af6f-d503655a9246","fileHash":"751f42b1e30265486f77d2ff9099ed5a3a80664860da51433babe46a5bc559af","vendorNameNormalized":"kaveri stationers pvt ltd","invoiceNumberNormalized":"ks202627412","totalAmount":5281280,"invoiceDate":"2026-11-24","verdict":"BLOCKED","status":"blocked","duplicateType":"fileHash"}
 HTTP 201 in 0.068068s
+```
+Re-run on the final build after the blocked-row exclusion fix (fresh row, still no LLM call):
+```
+{"id":"cab8f248-8f01-49a6-9a9c-1f706c70a6b5","fileHash":"751f42b1e30265486f77d2ff9099ed5a3a80664860da51433babe46a5bc559af","vendorNameNormalized":"kaveri stationers pvt ltd","invoiceNumberNormalized":"ks202627412","totalAmount":5281280,"invoiceDate":"2026-11-24","verdict":"BLOCKED","status":"blocked","duplicateType":"fileHash"}
+HTTP 201 in 0.272794s
 ```
 Exact-file duplicate is caught before any LLM call (0.068 s). Audit trail for 08:
 ```
@@ -276,9 +290,9 @@ uploaded {"fileHash":"751f...59af","fileName":"08_exact_duplicate_of_01.pdf","ve
 approved {"verdictAtApproval":"BLOCKED","overrideReason":"Smoke test: vendor confirmed one-off reissue"}
 ```
 
-### 5j. `06_math_error_total.pdf` via local API — NOT COMPLETED
+### 5j. `06_math_error_total.pdf` via local API (PASS on retry)
 
-Gemini returned 503 repeatedly during the upload; server log:
+**First attempt — Gemini 503 storm, not completed.** Server log:
 ```
 thinking: none (default)
 Attempt 1 retryable: status: 503, wait: 5s
@@ -290,9 +304,104 @@ curl output:
 HTTP 000 in 280.001652s
 ```
 The client stopped at its 280 s limit while the server was still retrying. The retry backoff is
-now visibly in seconds (5/15/30). `06` should be re-run when Gemini is less loaded; expected
-`NEEDS_REVIEW` with `total-math` (the deterministic check for this is covered by tests, but the
-real-model run through the API is NOT YET COMPLETE).
+visibly in seconds (5/15/30).
+
+**Second attempt — succeeded in 88.9 s.** Same server (production build, `thinking: none (default)`):
+```
+curl.exe -s --max-time 285 -w "`nHTTP %{http_code} in %{time_total}s`n" -F "file=@test-invoices/06_math_error_total.pdf;type=application/pdf" http://localhost:3100/api/invoices
+
+{"id":"7c53296a-c0a4-48fe-a2d1-112db33b49fa","fileHash":"d9544f3547013dbecc3a035b1513457b7270497a4dacbf981522741ac7014811","vendorNameNormalized":"sutlej cleaning services","invoiceNumberNormalized":"scs1182","totalAmount":7675600,"invoiceDate":"2026-11-30","verdict":"NEEDS_REVIEW","status":"pending"}
+HTTP 201 in 88.938360s
+```
+Detail check (`GET /api/invoices/7c53296a-...`, selected fields):
+```
+{
+ "vendor": "Sutlej Cleaning Services",
+ "invoiceNumber": "SCS/1182",
+ "invoiceDate": "2026-11-30",
+ "currency": "INR",
+ "subtotal": 64200,
+ "taxAmount": 11556,
+ "totalAmount": 76756,
+ "totalMinor": 7675600,
+ "verdict": "NEEDS_REVIEW",
+ "status": "pending",
+ "checks": [
+  {
+   "id": "total-math",
+   "severity": "error",
+   "message": "Total math error: subtotal(64200) + tax(11556) = 75756, expected total 76756",
+   "fieldsInvolved": ["subtotal", "taxAmount", "totalAmount"]
+  }
+ ],
+ "audit": ["uploaded"]
+}
+```
+Matches the manifest expectation (`NEEDS_REVIEW`, `total_math`). The model extracted the printed
+grand total 76,756 correctly; the deterministic check caught that taxable + tax is 75,756.
+
+### 5k. UI pages and file endpoint on the local production server (PASS)
+
+```
+http://localhost:3100/ -> 200 text/html; charset=utf-8 11572
+http://localhost:3100/invoices -> 200 text/html; charset=utf-8 26909
+http://localhost:3100/invoices/bc1ca8b5-f04d-4655-b73a-856150124162 -> 200 text/html; charset=utf-8 38750
+http://localhost:3100/api/invoices/bc1ca8b5-f04d-4655-b73a-856150124162/file -> 200 application/pdf 46228
+http://localhost:3100/api/invoices?verdict=BLOCKED -> 200 application/json 15 | {"invoices":[]}
+http://localhost:3100/api/invoices/does-not-exist -> 404 application/json 30 | {"error":"Invoice not found."}
+```
+This confirms the pages server-render and the stored PDF is served, but it is not a browser
+interaction test (no clicks/screenshots).
+
+### 5l. Noisy scan `04_scan_noisy.jpg` via local API (PASS; model reported high confidence)
+
+Same production server (`thinking: none (default)`). First two attempts got 503 from Gemini and
+retried (server log: `Attempt 1 retryable: status: 503, wait: 5s`, `Attempt 2 retryable: status:
+503, wait: 15s`); the third attempt succeeded.
+
+Command:
+```
+curl.exe -s --max-time 285 -w "`nHTTP %{http_code} in %{time_total}s`n" -F "file=@test-invoices/04_scan_noisy.jpg;type=image/jpeg" http://localhost:3100/api/invoices
+```
+Output:
+```
+{"id":"09f59b8f-d1e7-4f47-8c43-2d379ecabc6c","fileHash":"c41263af69f6655f793ab810a406a8802d47e2b53dc7561c060acc0b5ff4e72e","vendorNameNormalized":"godavari office furniture co","invoiceNumberNormalized":"gof197","totalAmount":18950800,"invoiceDate":"2026-12-07","verdict":"SAFE_TO_APPROVE","status":"pending"}
+HTTP 201 in 127.846667s
+```
+Detail check (`GET /api/invoices/09f59b8f-...`, selected fields):
+```
+{
+ "vendor": "Godavari Office Furniture Co",
+ "vendorTaxId": "36AAACG3305L1Z9",
+ "invoiceNumber": "GOF/0197",
+ "invoiceDate": "2026-12-07",
+ "dueDate": "2027-01-06",
+ "currency": "INR",
+ "subtotal": 160600,
+ "taxAmount": 28908,
+ "totalAmount": 189508,
+ "lineItems": [
+  {"description":"Executive chair, high back","quantity":12,"unitPrice":6850,"discount":0,"lineTotal":82200},
+  {"description":"Steel filing cabinet, 4 drawer","quantity":6,"unitPrice":9400,"discount":0,"lineTotal":56400},
+  {"description":"Visitor chair, set of 2","quantity":10,"unitPrice":2200,"discount":0,"lineTotal":22000}
+ ],
+ "fieldMeta.confidences": {"vendorName":0.99,"vendorTaxId":0.99,"invoiceNumber":0.99,"invoiceDate":0.99,"dueDate":0.99,"currency":0.99,"subtotal":0.99,"taxAmount":0.98,"totalAmount":0.99},
+ "documentNotes": "",
+ "suspiciousInstructions": null,
+ "totalMinor": 18950800,
+ "verdict": "SAFE_TO_APPROVE",
+ "status": "pending",
+ "checks": [],
+ "audit": ["uploaded"]
+}
+```
+Every extracted field matches `test-invoices/expected/04_scan_noisy.json` (amounts: 16,060,000 /
+2,890,800 / 18,950,800 minor units). The manifest expects `low_confidence_possible` but says
+"SAFE is also acceptable if every field is read correctly". **Observation:** on the noisy scan
+the model reported 0.98–0.99 confidence, so no low-confidence warning fired. Self-reported
+confidence is not calibrated; because the values were all correct this is a pass, but a
+confidently wrong, arithmetically self-consistent read would need the human + preview — which is
+exactly why the review screen shows the original next to the fields and never auto-approves.
 
 ## 6. Git hygiene / secret scan
 
@@ -309,12 +418,26 @@ Note: an untracked `.env.example` found during this work contained a real-lookin
 Turso token. It was never committed; it was replaced with placeholders before the first commit.
 Those credentials should be rotated.
 
-## 7. Not run yet
+## 8. Lint (not a gating check, recorded for honesty)
 
-- `04_scan_noisy.jpg` real-model run — **NOT RUN YET** (expected NEEDS_REVIEW or SAFE depending
-  on confidence).
-- `06_math_error_total.pdf` real-model run through the API — **NOT COMPLETED** (Gemini 503 storm,
-  see 5j).
-- Turso production migration — **NOT RUN YET** (no credentials).
-- Vercel deploy and deployed smoke test — **NOT RUN YET** (not deployed from here).
-- Browser E2E test of the UI — **NOT RUN YET** (production build + API smoke test only).
+Command: `npm run lint`
+
+```
+✖ 79 problems (67 errors, 12 warnings)
+```
+
+The project was not lint-clean before this work: most errors are `@typescript-eslint/no-explicit-any`
+across app code, tests and the frozen reference scripts (`scripts/testRealExtraction.ts`,
+`lib/determineVerdict.ts` are not editable), plus five `require()` imports in
+`scripts/testProvider.ts`. Tests, `tsc --noEmit` and `build` are the enforced gates; lint was
+left as follow-up rather than pandering the config on deadline.
+
+## 9. Not run yet
+
+- Turso production migration — **NOT RUN YET** (no Turso credentials in this environment).
+- Vercel deploy and deployed smoke test — **NOT RUN YET** (no Vercel credentials; the app is
+  not deployed, see README "Demo link").
+- Browser E2E test of the UI — **NOT RUN YET** (no Playwright suite; server-rendered pages and
+  API endpoints were checked with curl).
+- Real GBP/UK VAT invoice through Gemini — **NOT RUN YET** (all real test invoices are INR/GST;
+  GBP is covered only by stub tests).

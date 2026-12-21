@@ -73,8 +73,10 @@ Questions I'd still ask the council:
 - **Model ID comes only from `LLM_MODEL`**; the app throws a clear error if it is missing (no
   silent fallback to another model). Prompt text is copied verbatim from the frozen reference
   script `scripts/testRealExtraction.ts`.
-- **One review per upload, no caching shortcut**: re-uploading the same bytes runs extraction
-  again and is then BLOCKED by the hash check (it is not served from cache).
+- **Exact-file duplicates are caught before the LLM call**: re-uploading byte-identical content
+  (same SHA-256) returns `BLOCKED` immediately and reuses the earlier extraction for display, so
+  the clerk is not billed ~3 minutes of model time for a copy. Other uploads always run a fresh
+  extraction.
 - **Synthetic data only** in the repo; no real invoices, no personal data.
 - **Auth is out of scope** for this take-home; the demo is single-tenant.
 
@@ -166,8 +168,8 @@ npm run build
    `GEMINI_API_KEY`, `LLM_MODEL`, `LLM_PROVIDER=gemini`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`.
    No build-time secrets are needed; all are read at request time.
 4. **Function duration**: `app/api/invoices/route.ts` exports `maxDuration = 300`. Vercel Hobby
-   with Fluid Compute (default) allows up to 300 s; the worst real extraction observed during
-   development was ~161 s. The Gemini provider has its own 240 s timeout and retry policy.
+   with Fluid Compute (default) allows up to 300 s; the slowest real extraction observed during
+   development was 174 s. The Gemini provider has its own 240 s timeout and retry policy.
 5. **Smoke test** the deployment:
    - `GET /` renders the upload page.
    - Upload `test-invoices/01_clean_gst_intrastate.pdf` → 201, `verdict: SAFE_TO_APPROVE`, then
@@ -217,9 +219,12 @@ All raw runs and their real output are in [`VERIFICATION_LOG.md`](./VERIFICATION
     tolerance). Approve/reject keep the verdict and change only status; reject without a reason
     → 400; approve a BLOCKED invoice without an override reason → 409, with a reason → approved
     and the reason is in the audit trail; unsupported file type → 415.
-  - `06_math_error_total.pdf` via the API: **not completed** — Gemini returned 503 three times
-    in a row and the client timed out at 280 s during retry backoff (retry waits logged as
-    5s/15s/30s). Re-run when the model is less loaded.
+  - `06_math_error_total.pdf` → `NEEDS_REVIEW` in 88.9 s with `total-math` (subtotal 64,200 +
+    tax 11,556 = 75,756, but the printed total is 76,756). The first attempt hit a Gemini 503
+    storm and timed out at 280 s during retry backoff; the retry succeeded.
+  - `04_scan_noisy.jpg` → `SAFE_TO_APPROVE` in 127.8 s (after two 503 retries); every field
+    matched the ground truth. The model reported 0.98–0.99 confidence on the noisy scan, so no
+    low-confidence warning fired; all four starter invoices were run through the real API.
 - Real runs exposed and fixed four bugs: retry fallback treated ms as seconds; timeout was too
   tight (150 s → 240 s); `thinkingLevel: "none"` was rejected by the API; and a BLOCKED duplicate
   copy was poisoning the original invoice's re-check (blocked rows are now excluded from
@@ -227,11 +232,14 @@ All raw runs and their real output are in [`VERIFICATION_LOG.md`](./VERIFICATION
 
 Known gaps / honest limits:
 
-- `04_scan_noisy.jpg` real-model result: **NOT RUN YET** (expected NEEDS_REVIEW or SAFE depending
-  on model confidence).
-- `06_math_error_total.pdf` real-model run through the API: **NOT COMPLETED** (Gemini 503s).
+- `04_scan_noisy.jpg` was read with high model confidence (0.98–0.99) and passed as
+  `SAFE_TO_APPROVE`; the model's self-reported confidence is not calibrated, so a confidently
+  wrong, arithmetically self-consistent read relies on the human review step.
 - Real-model tests cover INR/GST invoices only; GBP is covered by stub tests.
-- No automated browser/E2E test of the UI; UI was verified by production build and API smoke test.
+- No automated browser/E2E test of the UI; UI was verified by production build, server-rendered
+  page requests and API smoke tests.
+- `npm run lint` is not clean (pre-existing `no-explicit-any` and `require()` findings, mostly in
+  tests and the frozen reference scripts). Tests, `tsc` and `build` are the enforced gates.
 - Duplicate detection is exact-normalised, not fuzzy: "ACME Ltd" and "ACME Limited" are different
   vendors. A fuzzy vendor match would be a follow-up.
 - No authentication or rate limiting.
@@ -264,5 +272,7 @@ never report a result that was not actually run; never use the mock extractor as
 
 ## Demo link
 
-**NOT DEPLOYED YET** — no Vercel deployment has been made from this environment. Deploy with the
-steps above and put the URL here. Local demo: `npm run dev` → http://localhost:3000.
+**NOT DEPLOYED YET** — no Vercel/Turso credentials were available in this environment, so the
+app has not been deployed. Source: <https://github.com/Pardu2005/Invoice>. To run it: follow
+"Run locally" above, or follow "Deploy to Vercel + Turso", deploy, and put the URL here. Local
+demo: `npm run dev` → <http://localhost:3000>.

@@ -11,6 +11,11 @@ A running log of the decisions that shape the tool. Each one says what was decid
   implemented: same vendor + same total + same date within 30 days but a **different** invoice
   number is a warning → `NEEDS_REVIEW`. It is surfaced to the clerk, not hard-blocked, because a
   vendor can legitimately issue two invoices with the same total on the same day.
+- **Confidence is the model's self-report and is not calibrated**: on the noisy scan `04` the
+  model reported 0.98–0.99 confidence. Low confidence flags a critical field for review, but a
+  confidently wrong, arithmetically self-consistent read can only be caught by the human looking
+  at the preview — which is why the review screen shows the original beside the fields and never
+  auto-approves.
 - **Extraction failure is `NEEDS_REVIEW`, not BLOCKED**: an unreadable file is saved with status
   `extraction_failed`, verdict `NEEDS_REVIEW` and an error reason, so the clerk can still see it
   and review/reject it. It does not silently disappear and is not treated as a duplicate block.
@@ -103,7 +108,7 @@ A running log of the decisions that shape the tool. Each one says what was decid
 - **Vercel Hobby max function duration**: 300 s with Fluid Compute (default on Hobby in 2026;
   source: Vercel docs "Configuring maximum duration for Vercel Functions" / "Vercel Functions
   Limits", corroborated by Encore's 2026 timeout guide). `export const maxDuration = 300` is set
-  on `app/api/invoices/route.ts`; observed worst real extraction was ~161 s.
+  on `app/api/invoices/route.ts`; observed slowest real extraction was 174 s.
 - The installed Next.js 16.5.3 has `cacheComponents` enabled in `next.config.ts`. Route segment
   configs `runtime` and `dynamic = "force-dynamic"` are rejected by the build, so route handlers
   rely on the default Node.js runtime, and the two DB-backed pages use `export const instant =

@@ -134,7 +134,9 @@ export default async function InvoicesPage({
                 <td className="px-4 py-3 text-zinc-700">{row.invoiceNumberNormalized || "—"}</td>
                 <td className="px-4 py-3 text-zinc-700">{row.invoiceDate || "—"}</td>
                 <td className="px-4 py-3 text-right tabular-nums text-zinc-900">
-                  {formatMoney(row.totalAmount, row.currency)}
+                  {row.currency || row.totalAmount
+                    ? formatMoney(row.totalAmount, row.currency)
+                    : "—"}
                 </td>
                 <td className="px-4 py-3">
                   <VerdictBadge verdict={row.verdict} size="sm" />

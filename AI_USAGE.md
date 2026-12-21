@@ -46,9 +46,6 @@ results.
    matched the blocked copy as a duplicate. Caught by a real PATCH call, fixed by excluding
    `blocked` rows from duplicate lookups, and covered by a regression test.
 
-Real runs also caught a deploy blocker: `@google/genai` and `zod` were resolved only from a
-parent folder's `node_modules` and were missing from `package.json`.
-
 ## Guardrails I set
 
 - Never simulate or invent output; every reported result is raw terminal output that was actually

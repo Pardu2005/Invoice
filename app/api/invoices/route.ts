@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { processInvoice } from "@/lib/processInvoice";
 import { listInvoices } from "@/lib/invoiceService";
 
-// Vercel Hobby with Fluid Compute allows up to 300s. Observed worst case ~161s.
+// Vercel Hobby with Fluid Compute allows up to 300s. Slowest observed real extraction: 174s.
 export const maxDuration = 300;
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB (Vercel request cap is ~4.5 MB)
