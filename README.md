@@ -86,7 +86,8 @@ Questions I'd still ask the council:
 
 Next.js 16.5.3 (App Router, Turbopack, Cache Components) · TypeScript · Tailwind CSS 4 ·
 Drizzle ORM + `@libsql/client` (local SQLite in dev, Turso in production) · Zod 4 ·
-`@google/genai` (Gemini) · Vitest 5.
+`@google/genai` (Gemini) · pdfjs-dist (renders PDF previews to canvases in the review screen) ·
+Vitest 5.
 
 ### What exists
 
@@ -103,10 +104,12 @@ Drizzle ORM + `@libsql/client` (local SQLite in dev, Turso in production) · Zod
 | `app/api/invoices/[id]/route.ts` | `GET` one invoice + audit trail, `PATCH` reviewer edits (server re-runs checks) |
 | `app/api/invoices/[id]/approve/route.ts` | `POST` approve; BLOCKED requires `overrideReason` (logged) |
 | `app/api/invoices/[id]/reject/route.ts` | `POST` reject; `reason` required (logged) |
-| `app/api/invoices/[id]/file/route.ts` | Serves the stored original for the review preview |
+| `app/api/invoices/[id]/file/route.ts` | Serves the stored original for the review preview (images are shown directly; PDFs are rasterised to canvases by pdf.js in the client) |
+| `app/components/DocumentPreview.tsx` | Renders the original document: `<img>` for PNG/JPG, pdf.js page-by-page canvases for PDF (worker served from `/pdf.worker.min.mjs`) |
+| `scripts/copy-pdf-worker.mjs` | postinstall step that copies `node_modules/pdfjs-dist/build/pdf.worker.min.mjs` into `public/` |
 | `app/page.tsx`, `app/components/UploadForm.tsx` | Drag-and-drop / keyboard upload, progress timer, error states |
 | `app/invoices/page.tsx` | Invoice list with verdict/status filters and links to review |
-| `app/invoices/[id]/page.tsx`, `app/components/ReviewClient.tsx` | Review screen: preview, verdict banner, plain-English reasons, low-confidence highlights, inline edit with live re-check, approve/reject, audit trail |
+| `app/invoices/[id]/page.tsx`, `app/components/ReviewClient.tsx` | Review screen: preview (images direct, PDFs via pdf.js canvases), verdict banner, plain-English reasons, low-confidence highlights, inline edit with live re-check, approve/reject, audit trail |
 | `test-invoices/` | Synthetic invoices + manifest + expected ground truth |
 
 ### Verdict rules
@@ -128,6 +131,11 @@ Requirements: Node.js 20+, npm.
 ```powershell
 npm install
 Copy-Item .env.example .env.local   # then fill in GEMINI_API_KEY and LLM_MODEL
+```
+
+`npm install` also runs the postinstall script `scripts/copy-pdf-worker.mjs`, which copies the
+pdf.js worker (`node_modules/pdfjs-dist/build/pdf.worker.min.mjs`) into `public/`. That file is
+gitignored (regenerated on install); the review screen serves it at `/pdf.worker.min.mjs`.
 npm run drizzle:migrate             # creates tables in local.db (or Turso if env vars are set)
 npm run dev                         # http://localhost:3000
 ```

@@ -5,6 +5,8 @@ import VerdictBadge, { StatusBadge } from "../components/VerdictBadge";
 // Data is read live from the database on every request.
 export const instant = false;
 
+export const metadata = { title: "Invoices — SmartDocs" };
+
 const VERDICTS = ["BLOCKED", "NEEDS_REVIEW", "SAFE_TO_APPROVE"];
 const STATUSES = ["pending", "approved", "rejected", "blocked", "extraction_failed"];
 
@@ -105,14 +107,14 @@ export default async function InvoicesPage({
         <table className="min-w-full divide-y divide-zinc-200 text-left text-sm">
           <thead className="bg-zinc-50 text-xs uppercase tracking-wide text-zinc-600">
             <tr>
-              <th className="px-4 py-3">File</th>
-              <th className="px-4 py-3">Vendor</th>
-              <th className="px-4 py-3">Invoice #</th>
-              <th className="px-4 py-3">Date</th>
-              <th className="px-4 py-3 text-right">Total</th>
-              <th className="px-4 py-3">Verdict</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3" />
+              <th className="px-3 py-3">File</th>
+              <th className="px-3 py-3">Vendor</th>
+              <th className="px-3 py-3">Invoice #</th>
+              <th className="px-3 py-3">Date</th>
+              <th className="px-3 py-3 text-right">Total</th>
+              <th className="px-3 py-3">Verdict</th>
+              <th className="px-3 py-3">Status</th>
+              <th className="px-3 py-3" />
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
@@ -129,22 +131,22 @@ export default async function InvoicesPage({
             )}
             {rows.map((row) => (
               <tr key={row.id} className="hover:bg-zinc-50">
-                <td className="px-4 py-3 font-medium text-zinc-900">{row.fileName}</td>
-                <td className="px-4 py-3 text-zinc-700">{row.vendorNameNormalized || "—"}</td>
-                <td className="px-4 py-3 text-zinc-700">{row.invoiceNumberNormalized || "—"}</td>
-                <td className="px-4 py-3 text-zinc-700">{row.invoiceDate || "—"}</td>
-                <td className="px-4 py-3 text-right tabular-nums text-zinc-900">
+                <td className="px-3 py-3 font-medium text-zinc-900">{row.fileName}</td>
+                <td className="px-3 py-3 text-zinc-700">{row.vendorNameNormalized || "—"}</td>
+                <td className="px-3 py-3 text-zinc-700">{row.invoiceNumberNormalized || "—"}</td>
+                <td className="px-3 py-3 text-zinc-700">{row.invoiceDate || "—"}</td>
+                <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-zinc-900">
                   {row.currency || row.totalAmount
                     ? formatMoney(row.totalAmount, row.currency)
                     : "—"}
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-3 py-3">
                   <VerdictBadge verdict={row.verdict} size="sm" />
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-3 py-3">
                   <StatusBadge status={row.status} />
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-3 py-3 text-right">
                   <Link
                     href={`/invoices/${row.id}`}
                     className="font-medium text-blue-700 underline hover:text-blue-900"

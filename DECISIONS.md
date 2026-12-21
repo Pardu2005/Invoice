@@ -113,6 +113,11 @@ A running log of the decisions that shape the tool. Each one says what was decid
   configs `runtime` and `dynamic = "force-dynamic"` are rejected by the build, so route handlers
   rely on the default Node.js runtime, and the two DB-backed pages use `export const instant =
   false` to opt out of prerendering.
+- **Inline PDF preview via pdf.js**: the review screen renders PDF originals as page-by-page
+  canvases with `pdfjs-dist` instead of an iframe (the browser iframe was blank/black in the
+  demo). Images (PNG/JPG) are shown directly via `GET /api/invoices/[id]/file`. The pdf.js worker
+  is copied into `public/` by the postinstall script `scripts/copy-pdf-worker.mjs`; the copied
+  file is gitignored and regenerated on install.
 
 ## Testing
 

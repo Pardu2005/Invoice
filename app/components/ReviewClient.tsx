@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import VerdictBadge, { StatusBadge } from "./VerdictBadge";
+import DocumentPreview from "./DocumentPreview";
 
 type CheckResult = {
   id: string;
@@ -225,7 +225,6 @@ export default function ReviewClient({
     }
   }
 
-  const isPdf = mimeType === "application/pdf";
   const decided = status === "approved" || status === "rejected";
   const canApproveBlocked = verdict === "BLOCKED" && overrideReason.trim().length > 0;
 
@@ -233,8 +232,8 @@ export default function ReviewClient({
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      {/* Left: preview */}
-      <section aria-labelledby="preview-heading" className="space-y-3">
+      {/* Left: preview of the original document */}
+      <section aria-labelledby="preview-heading" className="space-y-3 lg:sticky lg:top-6 lg:self-start">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="preview-heading" className="text-lg font-semibold text-zinc-900">
             Original document
@@ -248,22 +247,7 @@ export default function ReviewClient({
             Open in new tab
           </a>
         </div>
-        <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100">
-          {isPdf ? (
-            <iframe
-              title={`Preview of ${fileName}`}
-              src={`/api/invoices/${id}/file`}
-              className="h-[70vh] w-full bg-white"
-            />
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={`/api/invoices/${id}/file`}
-              alt={`Uploaded invoice ${fileName}`}
-              className="max-h-[70vh] w-full object-contain"
-            />
-          )}
-        </div>
+        <DocumentPreview id={id} fileName={fileName} mimeType={mimeType} />
         <p className="text-sm text-zinc-600">{fileName}</p>
       </section>
 

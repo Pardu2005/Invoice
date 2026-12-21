@@ -403,6 +403,49 @@ confidence is not calibrated; because the values were all correct this is a pass
 confidently wrong, arithmetically self-consistent read would need the human + preview — which is
 exactly why the review screen shows the original next to the fields and never auto-approves.
 
+### 5m. Inline PDF preview via pdf.js, light theme, list column words (PASS)
+
+All outputs below are from the local production server (`npm run start -- -p 3100`, build from the
+current tree). The demo database was cleaned to the three real invoices (01, 04, 06) with a direct
+SQLite script run; raw output:
+
+```
+deleted invoices: 3 audit: 3 01 extra audit: 0
+{"id":"bc1ca8b5-f04d-4655-b73a-856150124162","file_name":"01_clean_gst_intrastate.pdf","verdict":"SAFE_TO_APPROVE","status":"pending","total_amount":5281280}
+{"id":"7c53296a-c0a4-48fe-a2d1-112db33b49fa","file_name":"06_math_error_total.pdf","verdict":"NEEDS_REVIEW","status":"pending","total_amount":7675600}
+{"id":"09f59b8f-d1e7-4f47-8c43-2d379ecabc6c","file_name":"04_scan_noisy.jpg","verdict":"SAFE_TO_APPROVE","status":"pending","total_amount":18950800}
+```
+
+Worker asset (copied by the postinstall script `scripts/copy-pdf-worker.mjs`):
+
+Command: `curl.exe -s -o NUL -w "worker %{http_code} %{size_download}" http://localhost:3100/pdf.worker.min.mjs`
+
+Output: `worker 200 1271915`
+
+List page (`GET /invoices` in the in-app browser; `document.body.innerText` of the table header row):
+
+Output (table header row):
+```
+FILE	VENDOR	INVOICE #	DATE	TOTAL	VERDICT	STATUS
+```
+
+Per-`th` visibility check returned `visible: true` for `FILE`, `VENDOR`, `INVOICE #`, `DATE`, `TOTAL`,
+`VERDICT`, `STATUS` (the previous build hid `Invoice #` and `Date` below the `lg` breakpoint).
+
+Review page of the PDF invoice `01_clean_gst_intrastate.pdf` (id `bc1ca8b5-f04d-4655-b73a-856150124162`):
+
+- wait for `canvas`: `{"met":true,"elapsedMs":130}`
+- evaluate: `{"canvases":1,"canvasSize":[858,1214],"bodyBg":"rgb(250, 250, 250)"}`
+
+The PDF is rendered as a page canvas by pdf.js; the body background is light (`rgb(250, 250, 250)`)
+because `app/globals.css` now sets an explicit light background/foreground.
+
+Review page of the JPG invoice `04_scan_noisy.jpg` (id `09f59b8f-d1e7-4f47-8c43-2d379ecabc6c`):
+
+- evaluate: `{"imgFound":true,"natural":[1279,1780],"canvases":0}`
+
+The image is shown directly via `img[alt^='Uploaded invoice']`; no canvas is created.
+
 ## 6. Git hygiene / secret scan
 
 Command:

@@ -6,6 +6,8 @@ import ReviewClient from "../../components/ReviewClient";
 // Data is read live from the database on every request.
 export const instant = false;
 
+export const metadata = { title: "Review invoice — SmartDocs" };
+
 function safeParse<T>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;
   try {
