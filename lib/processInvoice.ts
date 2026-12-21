@@ -1,56 +1,31 @@
 // Import required modules and types
 import crypto from "crypto";
-import { drizzle } from "drizzle-orm/libsql";
-import { createClient } from "@libsql/client";
-import { and, eq, gte, lte } from "drizzle-orm";
-import { z } from "zod";
+import { and, eq, gte, lte, ne } from "drizzle-orm";
+import { db } from "./db";
 import { invoices, auditLog } from "./schema";
-import {
-  extractionSchema,
-  type CheckResult,
-  type DuplicateCheckContext,
-  checkRequiredFieldsPresent,
-  checkLineItemMath,
-  checkSubtotal,
-  checkTotalMath,
-  checkDateSanity,
-  checkCurrencySanity,
-  checkLowConfidenceFields,
-  checkLowAmount,
-  checkPromptInjection,
-  checkUnusualAmounts,
-  checkExactFileDuplicate,
-  checkSameVendorInvoiceNumber,
-  checkPossibleDuplicates,
-  normalizeVendor,
-  normalizeInvoiceNumber,
-} from "./checks";
+import { extractionSchema, normalizeVendor, normalizeInvoiceNumber, type DuplicateCheckContext } from "./checks";
 import { determineVerdict } from "./determineVerdict";
+import { runAllChecks, duplicateTypeFromChecks } from "./runChecks";
 import { type ExtractionProvider } from "./llmProvider";
-
-type Extraction = z.infer<typeof extractionSchema>;
-
-// Database URL: use TURSO_DATABASE_URL env var, or local SQLite file in dev
-const databaseUrl = process.env.TURSO_DATABASE_URL || "file:local.db";
-
-// Create libSQL client and drizzle instance
-const libsqlClient = createClient({ url: databaseUrl });
-const db = drizzle(libsqlClient);
 
 // ============================================================
 // SHA-256 file hash
 // ============================================================
-function fileHash(bytes: Buffer): string {
+export function fileHash(bytes: Buffer): string {
   return crypto.createHash("sha256").update(bytes).digest("hex");
 }
 
 // ============================================================
 // DuplicateCheckContext implementation using drizzle
 // ============================================================
-function buildDuplicateCheckContext(database?: any): DuplicateCheckContext {
+export function buildDuplicateCheckContext(
+  database?: any,
+  excludeId?: string
+): DuplicateCheckContext {
   const queryDb = database ?? db;
 
   const selectRow = {
+    id: invoices.id,
     fileHash: invoices.fileHash,
     vendorNameNormalized: invoices.vendorNameNormalized,
     invoiceNumberNormalized: invoices.invoiceNumberNormalized,
@@ -65,11 +40,13 @@ function buildDuplicateCheckContext(database?: any): DuplicateCheckContext {
       const rows = await queryDb
         .select(selectRow)
         .from(invoices)
-        .where(eq(invoices.fileHash, hash));
+        .where(
+          excludeId
+            ? and(eq(invoices.fileHash, hash), ne(invoices.id, excludeId))
+            : eq(invoices.fileHash, hash)
+        );
 
-      if (rows.length === 0) {
-        return { exists: false, previousInvoice: null };
-      }
+      if (rows.length === 0) return { exists: false, previousInvoice: null };
       return { exists: true, previousInvoice: rows[0] };
     },
 
@@ -83,13 +60,12 @@ function buildDuplicateCheckContext(database?: any): DuplicateCheckContext {
         .where(
           and(
             eq(invoices.vendorNameNormalized, vendorNormalized),
-            eq(invoices.invoiceNumberNormalized, invoiceNumberNormalized)
+            eq(invoices.invoiceNumberNormalized, invoiceNumberNormalized),
+            ...(excludeId ? [ne(invoices.id, excludeId)] : [])
           )
         );
 
-      if (rows.length === 0) {
-        return { exists: false, previousInvoice: null };
-      }
+      if (rows.length === 0) return { exists: false, previousInvoice: null };
       return { exists: true, previousInvoice: rows[0] };
     },
 
@@ -114,7 +90,8 @@ function buildDuplicateCheckContext(database?: any): DuplicateCheckContext {
             eq(invoices.vendorNameNormalized, vendorNormalized),
             eq(invoices.totalAmount, totalMinor),
             gte(invoices.invoiceDate, fromStr),
-            lte(invoices.invoiceDate, toStr)
+            lte(invoices.invoiceDate, toStr),
+            ...(excludeId ? [ne(invoices.id, excludeId)] : [])
           )
         );
 
@@ -127,22 +104,13 @@ function buildDuplicateCheckContext(database?: any): DuplicateCheckContext {
 }
 
 // ============================================================
-// Determine duplicate type from collected checks (for reporting)
-// ============================================================
-function duplicateTypeFromChecks(checks: CheckResult[]): string | undefined {
-  if (checks.some((c) => c.id === "duplicate-file")) return "fileHash";
-  if (checks.some((c) => c.id === "duplicate-vendor-number")) return "vendorNumber";
-  if (checks.some((c) => c.id === "possible-duplicate")) return "vendor-total-date";
-  return undefined;
-}
-
-// ============================================================
 // Persist an extraction-failed row and return the structured result
 // ============================================================
 async function saveExtractionFailure(
   database: any,
   hash: string,
   fileName: string,
+  mimeType: string,
   message: string
 ) {
   const rowId = crypto.randomUUID();
@@ -156,6 +124,7 @@ async function saveExtractionFailure(
   await database.insert(invoices).values({
     id: rowId,
     fileName,
+    mimeType,
     fileHash: hash,
     vendorNameNormalized: "",
     invoiceNumberNormalized: "",
@@ -179,7 +148,7 @@ async function saveExtractionFailure(
     invoiceDate: "",
     verdict: "NEEDS_REVIEW" as const,
     status: "extraction_failed" as const,
-    duplicateType: undefined,
+    duplicateType: undefined as string | undefined,
   };
 }
 
@@ -209,7 +178,7 @@ export async function processInvoice(
     deps?.provider ?? (await import("./llmProvider")).createGeminiProvider();
 
   // d) Extract (never crash: a failure becomes a structured extraction_failed result)
-  let extractionResult: unknown;
+  let extractionResult: any;
   try {
     extractionResult = await provider.extract({
       bytes: input.bytes,
@@ -222,6 +191,7 @@ export async function processInvoice(
       database,
       hash,
       input.fileName,
+      input.mimeType,
       `Could not extract, review manually: ${message}`
     );
   }
@@ -232,27 +202,14 @@ export async function processInvoice(
     const message =
       "Extraction failed validation: " +
       parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
-    return saveExtractionFailure(database, hash, input.fileName, message);
+    return saveExtractionFailure(database, hash, input.fileName, input.mimeType, message);
   }
 
-  const data: Extraction = parsed.data;
+  const data = parsed.data;
+  const rawText = typeof extractionResult?.rawText === "string" ? extractionResult.rawText : "";
 
   // f) Run ALL deterministic checks + duplicate checks
-  const checks: CheckResult[] = [];
-
-  checks.push(...(await checkExactFileDuplicate(hash, context)));
-  checks.push(...(await checkSameVendorInvoiceNumber(data, context)));
-  checks.push(...(await checkPossibleDuplicates(data, context)));
-  checks.push(...checkRequiredFieldsPresent(data));
-  checks.push(...checkLineItemMath(data));
-  checks.push(...checkSubtotal(data));
-  checks.push(...checkTotalMath(data));
-  checks.push(...checkDateSanity(data));
-  checks.push(...checkCurrencySanity(data));
-  checks.push(...checkLowConfidenceFields(data));
-  checks.push(...checkLowAmount(data));
-  checks.push(...checkPromptInjection(data, ""));
-  checks.push(...checkUnusualAmounts(data));
+  const checks = await runAllChecks(data, hash, context, rawText);
 
   // g) Determine verdict via the single source of truth
   const { verdict } = determineVerdict(checks);
@@ -261,14 +218,18 @@ export async function processInvoice(
   const status = verdict === "BLOCKED" ? "blocked" : "pending";
   const rowId = crypto.randomUUID();
   const minorTotal = Math.round((data.totalAmount ?? 0) * 100);
+  const vendorNormalized = normalizeVendor(data.vendorName);
+  const invoiceNumberNormalized = normalizeInvoiceNumber(data.invoiceNumber);
 
-  // h) Persist the invoice row
+  // h) Persist the invoice row (including the file for review-screen preview)
   await database.insert(invoices).values({
     id: rowId,
     fileName: input.fileName,
+    mimeType: input.mimeType,
+    fileData: input.bytes.toString("base64"),
     fileHash: hash,
-    vendorNameNormalized: normalizeVendor(data.vendorName),
-    invoiceNumberNormalized: normalizeInvoiceNumber(data.invoiceNumber),
+    vendorNameNormalized: vendorNormalized,
+    invoiceNumberNormalized: invoiceNumberNormalized,
     invoiceDate: data.invoiceDate ?? "",
     totalAmount: minorTotal,
     currency: data.currency ?? "",
@@ -296,8 +257,8 @@ export async function processInvoice(
   return {
     id: rowId,
     fileHash: hash,
-    vendorNameNormalized: normalizeVendor(data.vendorName),
-    invoiceNumberNormalized: normalizeInvoiceNumber(data.invoiceNumber),
+    vendorNameNormalized: vendorNormalized,
+    invoiceNumberNormalized: invoiceNumberNormalized,
     totalAmount: minorTotal,
     invoiceDate: data.invoiceDate ?? "",
     verdict,

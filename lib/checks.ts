@@ -508,8 +508,14 @@ export async function checkPossibleDuplicates(
   }
 
   const matches = await context.lookupPossibleDuplicates(vendorNormalized, totalAmount, invoiceDate, 30);
+  const currentNumber = normalizeInvoiceNumber(extraction.invoiceNumber);
 
   for (const match of matches) {
+    // Same vendor + same invoice number is the BLOCKED case (duplicate-vendor-number),
+    // not the "possible duplicate" warning. Only flag a DIFFERENT invoice number.
+    if (currentNumber && match.invoice?.invoiceNumberNormalized === currentNumber) {
+      continue;
+    }
     results.push({
       id: "possible-duplicate",
       severity: "warning",

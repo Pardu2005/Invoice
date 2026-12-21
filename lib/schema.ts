@@ -6,6 +6,8 @@ export const invoices = sqliteTable("invoices", {
   id: text("id").primaryKey().$defaultFn(() => randomUUID()),
   createdAt: text("created_at").notNull().$defaultFn(() => new Date().toISOString()),
   fileName: text("file_name").notNull(),
+  mimeType: text("mime_type").notNull().default(""),
+  fileData: text("file_data"), // base64 of the uploaded file, for preview
   fileHash: text("file_hash").notNull(), // SHA-256 of the uploaded file
   vendorNameNormalized: text("vendor_name_normalized").notNull(), // lowercase, stripped
   invoiceNumberNormalized: text("invoice_number_normalized").notNull(), // lowercase, stripped
@@ -15,7 +17,7 @@ export const invoices = sqliteTable("invoices", {
   extractionJson: text("extraction_json"), // raw extraction JSON
   verdict: text("verdict").notNull(), // BLOCKED | NEEDS_REVIEW | SAFE_TO_APPROVE
   verdictReasonsJson: text("verdict_reasons_json"), // JSON array of check results
-  status: text("status").notNull().default("pending"), // pending | approved | rejected
+  status: text("status").notNull().default("pending"), // pending | approved | rejected | blocked | extraction_failed
   reviewedAt: text("reviewed_at"),
   reviewerEditsJson: text("reviewer_edits_json"),
 });

@@ -7,13 +7,12 @@ import { createClient } from "@libsql/client";
 // Database URL: use TURSO_DATABASE_URL env var, or local SQLite file in dev
 const databaseUrl = process.env.TURSO_DATABASE_URL || "file:local.db";
 
-// For Turso production, also set TURSO_AUTH_TOKEN env var
-// const authToken = process.env.TURSO_AUTH_TOKEN;
+// For Turso production, set TURSO_AUTH_TOKEN (not needed for local file DB)
+const authToken = process.env.TURSO_AUTH_TOKEN;
 
-// Create libSQL client
 const libsqlClient = createClient({
   url: databaseUrl,
-  // authToken: authToken,
+  ...(authToken ? { authToken } : {}),
 });
 
 // Export drizzle instance configured for libSQL

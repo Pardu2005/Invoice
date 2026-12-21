@@ -62,6 +62,8 @@ beforeEach(async () => {
       id TEXT PRIMARY KEY,
       created_at TEXT NOT NULL,
       file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL DEFAULT '',
+      file_data TEXT,
       file_hash TEXT NOT NULL,
       vendor_name_normalized TEXT NOT NULL,
       invoice_number_normalized TEXT NOT NULL,
@@ -182,5 +184,52 @@ describe("processInvoice", () => {
 
     expect(result.status).toBe("extraction_failed");
     expect(result.verdict).toBe("NEEDS_REVIEW");
+  });
+
+  it("5. same vendor + total + date but different invoice number -> NEEDS_REVIEW with possible-duplicate warning", async () => {
+    const first = await processInvoice(
+      { bytes: Buffer.from("possible dup 1"), mimeType: "application/pdf", fileName: "p1.pdf" },
+      { provider: fakeProvider, db: tempDb }
+    );
+    expect(first.verdict).toBe("SAFE_TO_APPROVE");
+
+    const differentNumberProvider = {
+      extract: async () => ({
+        ...(await fakeProvider.extract({ bytes: Buffer.alloc(0), mimeType: "application/pdf" })),
+        invoiceNumber: "INV-999",
+      }),
+    };
+
+    const second = await processInvoice(
+      { bytes: Buffer.from("possible dup 2"), mimeType: "application/pdf", fileName: "p2.pdf" },
+      { provider: differentNumberProvider, db: tempDb }
+    );
+
+    expect(second.verdict).toBe("NEEDS_REVIEW");
+    expect(second.duplicateType).toBe("vendor-total-date");
+  });
+
+  it("6. same vendor + total but different invoice number and different date -> not a duplicate", async () => {
+    await processInvoice(
+      { bytes: Buffer.from("not dup 1"), mimeType: "application/pdf", fileName: "n1.pdf" },
+      { provider: fakeProvider, db: tempDb }
+    );
+
+    const laterInvoiceProvider = {
+      extract: async () => ({
+        ...(await fakeProvider.extract({ bytes: Buffer.alloc(0), mimeType: "application/pdf" })),
+        invoiceNumber: "INV-002",
+        invoiceDate: "2026-03-20",
+        dueDate: "2026-04-20",
+      }),
+    };
+
+    const second = await processInvoice(
+      { bytes: Buffer.from("not dup 2"), mimeType: "application/pdf", fileName: "n2.pdf" },
+      { provider: laterInvoiceProvider, db: tempDb }
+    );
+
+    expect(second.verdict).toBe("SAFE_TO_APPROVE");
+    expect(second.duplicateType).toBeUndefined();
   });
 });

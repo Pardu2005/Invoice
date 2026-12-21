@@ -151,8 +151,6 @@ Rules:
 - If the file contains more than one invoice or document, extract the first one and say so in documentNotes.
 `;
 
-      const userPrompt = `Extract the following fields from this invoice. Return ONLY valid JSON with no surrounding text, no markdown formatting, no code blocks. Use null for any field not visible.`;
-
       // HTTP 429/503 retry loop: up to 5 attempts
       for (let attempt = 1; attempt <= HTTP_RETRY_MAX; attempt++) {
         try {
