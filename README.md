@@ -280,7 +280,20 @@ never report a result that was not actually run; never use mock data as evidence
 
 ## Demo link
 
-**NOT DEPLOYED YET** — no Vercel/Turso credentials were available in this environment, so the
-app has not been deployed. Source: <https://github.com/Pardu2005/Invoice>. To run it: follow
-"Run locally" above, or follow "Deploy to Vercel + Turso", deploy, and put the URL here. Local
-demo: `npm run dev` → <http://localhost:3000>.
+**Live demo:** <https://invoice-ibsl.vercel.app/> (Vercel project `invoice-ibsl`, Turso database
+`invoice-pardu`, region `aws-ap-south-1`). Source: <https://github.com/Pardu2005/Invoice>.
+Local demo: `npm run dev` → <http://localhost:3000>.
+
+Deployment notes (as of 2026-12-21):
+
+- The Vercel project env vars are `GEMINI_API_KEY`, `LLM_MODEL`, `TURSO_DATABASE_URL`,
+  `TURSO_AUTH_TOKEN` (Production + Preview). `LLM_THINKING_LEVEL` is unset, so `thinkingConfig` is
+  omitted (same as the reference script).
+- `LLM_MODEL` on the live deployment is temporarily `gemini-3.5-flash-lite` (not the
+  `gemini-3.8-flash` used in the recorded real runs): the API key is on Gemini's free tier, whose
+  `gemini-3.8-flash` allowance is 20 requests/day and was exhausted by the recorded runs, while
+  `gemini-3.7-flash`/`3.6`/`3.5` returned 503 (high demand) and `gemini-flash-lite-latest` is not
+  served on API v1. The model is read from `LLM_MODEL`, so switching back to `gemini-3.8-flash`
+  is an env-var change and redeploy with no code change.
+- Failed extraction attempts created while testing the deployment were deleted from Turso; the
+  live list contains only real extracted invoices.

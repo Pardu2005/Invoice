@@ -29,3 +29,5 @@ Thumbs.db
 
 # pdf.js worker copy (created by postinstall: node scripts/copy-pdf-worker.mjs)
 public/pdf.worker.min.mjs
+.vercel
+.env*

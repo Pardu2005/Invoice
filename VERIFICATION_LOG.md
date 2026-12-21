@@ -478,10 +478,63 @@ and `scripts/listModels.ts` were removed as dead code.)
 
 ## 9. Not run yet
 
-- Turso production migration — **NOT RUN YET** (no Turso credentials in this environment).
-- Vercel deploy and deployed smoke test — **NOT RUN YET** (no Vercel credentials; the app is
-  not deployed, see README "Demo link").
 - Browser E2E test of the UI — **NOT RUN YET** (no Playwright suite; server-rendered pages and
   API endpoints were checked with curl).
 - Real GBP/UK VAT invoice through Gemini — **NOT RUN YET** (all real test invoices are INR/GST;
   GBP is covered only by stub tests).
+- Real `gemini-3.8-flash` extraction on the live Vercel deployment — **NOT RUN YET** (the free
+  tier's 20 requests/day for that model were exhausted by section 5; the live deployment runs
+  `gemini-3.5-flash-lite` until the quota resets or billing is enabled, see section 10).
+
+## 10. Production run (Turso + Vercel), 2026-12-21
+
+Turso: `npm run drizzle:migrate` was run with the Turso URL/token in `.env.local`; the database
+then contained `invoices`, `audit_log` and `__drizzle_migrations`. `GET /api/invoices` against a
+local server using Turso returned `200 {"invoices":[]}`.
+
+Vercel: project `arena-897d/invoice-ibsl`, production URL <https://invoice-ibsl.vercel.app/>.
+Env vars set for Production + Preview: `GEMINI_API_KEY`, `LLM_MODEL`, `TURSO_DATABASE_URL`,
+`TURSO_AUTH_TOKEN` (`LLM_THINKING_LEVEL` unset). `.vercelignore` excludes `.env*`, `*.db*`,
+`tmp-*`, `.vercel`.
+
+Command:
+```
+curl.exe -s -o NUL -w "root HTTP %{http_code}\n" https://invoice-ibsl.vercel.app/
+curl.exe -s https://invoice-ibsl.vercel.app/api/invoices
+curl.exe -s -o prod_upload.json -w "upload HTTP %{http_code} in %{time_total}s\n" ^
+  -F "file=@test-invoices/01_clean_gst_intrastate.pdf;type=application/pdf" ^
+  https://invoice-ibsl.vercel.app/api/invoices
+```
+Output:
+```
+root HTTP 200
+{"invoices":[]}
+upload HTTP 201 in 6.878749s
+{
+ "id": "d400dd94-ecb1-4662-86af-792d624818af",
+ "fileHash": "751f42b1e30265486f77d2ff9099ed5a3a80664860da51433babe46a5bc559af",
+ "vendorNameNormalized": "kaveri stationers pvt ltd",
+ "invoiceNumberNormalized": "ks202627412",
+ "totalAmount": 5281280,
+ "invoiceDate": "2026-11-24",
+ "verdict": "SAFE_TO_APPROVE",
+ "status": "pending"
+}
+```
+Same file hash and verdict as the recorded local `gemini-3.8-flash` run in section 5.
+
+Failures seen while getting the deployment green (all real, kept for honesty):
+
+- With `LLM_MODEL=gemini-3.8-flash`, `POST /api/invoices` on Vercel returned `201` after 114.6 s
+  with `status: extraction_failed`; the reason was Gemini `429 RESOURCE_EXHAUSTED`, free-tier
+  daily limit 20 for `gemini-3.8-flash`, retry in ~16 h. The 10 earlier failed rows in Turso were
+  deleted (`deleted: 10`).
+- `LLM_MODEL=gemini-3.7-flash` (v1beta probe): `503 UNAVAILABLE` (high demand); on API v1 (what
+  `@google/genai` calls): `429 RESOURCE_EXHAUSTED`.
+- `LLM_MODEL=gemini-flash-lite-latest`: upload failed in 3.6 s with `404 NOT_FOUND ... not found
+  for API version v1`.
+- Direct probes on API v1 at that moment: `gemini-3.5-flash-lite` → `200 OK`;
+  `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3.1-flash-lite` → `503 UNAVAILABLE`;
+  `gemini-flash-latest`, `gemini-3.1-flash-lite-preview`, `gemini-3.1-pro-preview` → `404`.
+- The two failed rows created by these attempts were deleted from Turso; the live list now has
+  only the `SAFE_TO_APPROVE` row above.
