@@ -30,14 +30,14 @@ const lineItemSchema = z.object({
 });
 
 // Zod schema for extracted data (with fieldMeta for confidence)
-const extractionSchema = z.object({
+export const extractionSchema = z.object({
   vendorName: z.string().nonempty(),
   vendorAddress: z.string().optional(),
   vendorTaxId: z.string().optional(),
   invoiceNumber: z.string().nonempty(),
   poNumber: z.string().optional(),
-  invoiceDate: z.string().datetime(),
-  dueDate: z.string().datetime().optional(),
+  invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected date as YYYY-MM-DD"),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected date as YYYY-MM-DD").optional(),
   currency: z.string().length(3), // ISO 4217
   lineItems: z.array(lineItemSchema),
   subtotal: z.number().positive(),

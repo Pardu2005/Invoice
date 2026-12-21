@@ -10,6 +10,7 @@ import {
   checkLowAmount,
   checkPromptInjection,
   checkUnusualAmounts,
+  extractionSchema,
   normalizeVendor,
   type CheckResult,
 } from "./checks";
@@ -38,6 +39,27 @@ const sampleExtraction = {
   },
   documentNotes: undefined,
 };
+
+
+// Test: valid date format YYYY-MM-DD passes extractionSchema
+it("validates invoiceDate with YYYY-MM-DD format passes extractionSchema", () => {
+  const testData = {
+    ...sampleExtraction,
+    invoiceDate: "2026-11-30",
+  };
+  const result = extractionSchema.safeParse(testData);
+  expect(result.success).toBe(true);
+});
+
+// Test: invalid date format DD/MM/YYYY fails extractionSchema
+it("rejects invoiceDate with DD/MM/YYYY format extractionSchema", () => {
+  const testData = {
+    ...sampleExtraction,
+    invoiceDate: "30/11/2026",
+  };
+  const result = extractionSchema.safeParse(testData);
+  expect(result.success).toBe(false);
+});
 
 // Sample with missing invoice date (for required fields test)
 const sampleExtractionMissingDate = {
