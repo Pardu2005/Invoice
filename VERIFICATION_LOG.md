@@ -298,7 +298,7 @@ real-model run through the API is NOT YET COMPLETE).
 
 Command:
 ```
-git log -p | Select-String -Pattern 'AIza|AQ\.Ab8|eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9'
+git log -p | Select-String -Pattern 'AIza|eyJhbGciOi|AQ\.Ab'
 git ls-files | Select-String -Pattern '\.env|\.db$|^\.next|^\.vercel'
 ```
 Output: the only history matches are the literal checklist text `"AIza"` inside docs/README; no
