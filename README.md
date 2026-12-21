@@ -287,14 +287,17 @@ Local demo: `npm run dev` → <http://localhost:3000>.
 
 Deployment notes (as of 2026-12-21):
 
-- The Vercel project env vars are `GEMINI_API_KEY`, `LLM_MODEL`, `TURSO_DATABASE_URL`,
-  `TURSO_AUTH_TOKEN` (Production + Preview). `LLM_THINKING_LEVEL` is unset, so `thinkingConfig` is
-  omitted (same as the reference script).
+- The Vercel project env vars are `GEMINI_API_KEY`, `LLM_MODEL`, `LLM_FALLBACK_MODELS`,
+  `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` (Production + Preview). `LLM_THINKING_LEVEL` is unset,
+  so `thinkingConfig` is omitted (same as the reference script).
 - `LLM_MODEL` on the live deployment is temporarily `gemini-3.5-flash-lite` (not the
   `gemini-3.8-flash` used in the recorded real runs): the API key is on Gemini's free tier, whose
   `gemini-3.8-flash` allowance is 20 requests/day and was exhausted by the recorded runs, while
-  `gemini-3.7-flash`/`3.6`/`3.5` returned 503 (high demand) and `gemini-flash-lite-latest` is not
-  served on API v1. The model is read from `LLM_MODEL`, so switching back to `gemini-3.8-flash`
-  is an env-var change and redeploy with no code change.
+  `gemini-3.7-flash`/`3.6`/`3.5` returned 503 (high demand) or 429 and `gemini-flash-lite-latest`
+  is not served on API v1. `LLM_FALLBACK_MODELS=gemini-4-helium,gemini-3.1-flash-lite` rotates to
+  the next model on a 503/429 (the free tier also returns intermittent `503 UNAVAILABLE` under
+  load). Switching back to `gemini-3.8-flash` is an env-var change and redeploy with no code
+  change.
 - Failed extraction attempts created while testing the deployment were deleted from Turso; the
-  live list contains only real extracted invoices.
+  live list contains only real extracted invoices (one row per verdict: `SAFE_TO_APPROVE`,
+  `NEEDS_REVIEW`, `BLOCKED`).

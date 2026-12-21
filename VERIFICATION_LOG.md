@@ -538,3 +538,46 @@ Failures seen while getting the deployment green (all real, kept for honesty):
   `gemini-flash-latest`, `gemini-3.1-flash-lite-preview`, `gemini-3.1-pro-preview` → `404`.
 - The two failed rows created by these attempts were deleted from Turso; the live list now has
   only the `SAFE_TO_APPROVE` row above.
+
+## 11. Live demo hardening: model fallback + quota fail-fast, 2026-12-21
+
+A browser upload of `test_invoice_with_flaws.pdf` showed "Upload failed: Network error while
+uploading: Failed to fetch" after ~2 minutes. Vercel runtime logs showed the request did reach the
+function and Gemini answered `503 UNAVAILABLE` (high demand) on every one of the 5 attempts
+(`Attempt 1..4 retryable: status: 503`, waits 5/15/30/60 s); the invoice row was written as
+`extraction_failed` / `NEEDS_REVIEW` at 15:57:34Z, i.e. the server finished and the browser lost
+the response. Not a quota error.
+
+Change (`lib/llmProvider.ts`): optional `LLM_FALLBACK_MODELS` (comma-separated) is rotated with
+`LLM_MODEL` across the 5 HTTP retry attempts; a 429 that reports the daily quota as exhausted drops
+that model immediately and fails fast when no candidate remains; the last attempt no longer sleeps.
+Helpers `isDailyQuotaError`, `parseFallbackModels`, `pickAttemptModel` are unit-tested.
+
+Command:
+```
+npx tsc --noEmit                       -> exit 0
+npm test -- --run                      -> Test Files 5 passed (5), Tests 77 passed (77)
+npm run build                          -> succeeded (routes listed)
+```
+Vercel env: `LLM_FALLBACK_MODELS=gemini-4-helium,gemini-3.1-flash-lite` (Config, Production +
+Preview), `LLM_MODEL=gemini-3.5-flash-lite`.
+
+Real runs on <https://invoice-ibsl.vercel.app/>:
+
+- With only `gemini-4-helium` as fallback, uploading `test_invoice_with_flaws.pdf` returned
+  `201` in 123.3 s as `extraction_failed`: runtime logs showed
+  `models: gemini-3.5-flash-lite, gemini-4-helium` and attempts 1-4 `503`, so both models were
+  overloaded in that window.
+- Direct v1 probes right after: `gemini-3.5-flash-lite` 200, `gemini-3.1-flash-lite` 200,
+  `gemini-4-helium` 503, `gemini-3.6-flash`/`gemini-3.5-flash` 503, `gemini-4-carbon`/
+  `gemini-4-neon` 429, `gemini-4-argon`/`gemini-2.5-pro`/`gemini-3-flash-preview` 404.
+- After adding `gemini-3.1-flash-lite` to the fallback list and redeploying:
+  - `06_math_error_total.pdf` -> `201` in 6.74 s, `NEEDS_REVIEW`, vendor `sutlej cleaning services`,
+    invoice `scs1182`, total `7675600` (INR 76,756.00), date `2026-11-30`.
+  - `test_invoice_with_flaws.pdf` -> `201` in 67.5 s, `NEEDS_REVIEW`, vendor
+    `apex cloud  tech solutions pvt ltd`, invoice `inv2026842`, total `4814250` (INR 48,142.50),
+    date `2026-12-21`.
+  - `01_clean_gst_intrastate.pdf` again -> `201` in 4.03 s, `BLOCKED` (duplicate-file, no LLM call).
+- The `extraction_failed` rows from the failed attempts were deleted from Turso. Live list:
+  `01` SAFE_TO_APPROVE, `06` NEEDS_REVIEW, `test_invoice_with_flaws` NEEDS_REVIEW, duplicate `01`
+  BLOCKED.
