@@ -123,6 +123,8 @@ A running log of the decisions that shape the tool. Each one says what was decid
 
 - Temp SQLite DBs in the OS temp directory, cleaned up after each test; the stub provider is used
   only in tests and is clearly labelled as such.
-- Never use `lib/mockExtraction.ts` as evidence of real extraction; it is not used by the app.
+- Real extraction results come only from the Gemini provider via `GEMINI_API_KEY`; there are no
+  mock extractors in the repo (the former `lib/mockExtraction.ts` and `lib/testExtractionPipeline.ts`
+  were removed as dead code).
 - `VERIFICATION_LOG.md` contains only real terminal runs. Anything not executed is marked
   `NOT RUN YET`.

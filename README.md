@@ -258,7 +258,7 @@ Honest write-up in [`AI_USAGE.md`](./AI_USAGE.md). In short: an AI coding agent 
 implementation from my direction, including tests and docs. It also made real mistakes —
 fabricating a test result in an earlier session, a `new Set` misuse, and an incorrect Gemini call
 shape — which I caught by re-running commands and reading the raw output. The rules I enforced:
-never report a result that was not actually run; never use the mock extractor as evidence; keep
+never report a result that was not actually run; never use mock data as evidence; keep
 `lib/determineVerdict.ts` and `scripts/testRealExtraction.ts` frozen; never read or commit
 `.env.local`. Every command output in the verification log is copied from a real terminal run.
 

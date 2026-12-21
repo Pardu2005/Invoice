@@ -470,10 +470,11 @@ Command: `npm run lint`
 ```
 
 The project was not lint-clean before this work: most errors are `@typescript-eslint/no-explicit-any`
-across app code, tests and the frozen reference scripts (`scripts/testRealExtraction.ts`,
-`lib/determineVerdict.ts` are not editable), plus five `require()` imports in
-`scripts/testProvider.ts`. Tests, `tsc --noEmit` and `build` are the enforced gates; lint was
-left as follow-up rather than pandering the config on deadline.
+across app code and tests, plus the frozen reference scripts (`scripts/testRealExtraction.ts`,
+`lib/determineVerdict.ts` are not editable). Tests, `tsc --noEmit` and `build` are the enforced
+gates; lint was left as follow-up rather than pandering the config on deadline. (The unreferenced
+helper scripts `lib/mockExtraction.ts`, `lib/testExtractionPipeline.ts`, `scripts/testProvider.ts`
+and `scripts/listModels.ts` were removed as dead code.)
 
 ## 9. Not run yet
 

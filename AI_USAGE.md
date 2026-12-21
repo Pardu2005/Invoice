@@ -50,7 +50,7 @@ results.
 
 - Never simulate or invent output; every reported result is raw terminal output that was actually
   run. If something wasn't run, say `NOT RUN YET` and why.
-- Never use `lib/mockExtraction.ts` as evidence; the stub provider appears only inside automated
+- Never use mock data as evidence; the stub provider appears only inside automated
   tests and is labelled as a stub.
 - `scripts/testRealExtraction.ts` and `lib/determineVerdict.ts` are frozen — not edited.
 - Never read, print, log or commit `.env.local` or API keys. `.gitignore` covers `.env*` (except
