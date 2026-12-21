@@ -58,6 +58,30 @@ export function getNetworkRetryDelaySec(attempt: number): number {
   return Math.round((NETWORK_RETRY_DELAYS_MS[attempt - 1] || 0) / 1000);
 }
 
+// A 429 that reports the daily request quota as exhausted will not recover by
+// waiting a few seconds (the API asks for hours). Detect it so the provider can
+// fail fast or move on to a fallback model instead of sleeping through backoff.
+export function isDailyQuotaError(error: any): boolean {
+  if (error?.status !== 429) return false;
+  const message = String(error?.message ?? "");
+  return /exceeded your current quota|per day|PerDay/i.test(message);
+}
+
+// Optional comma-separated fallback model IDs (LLM_FALLBACK_MODELS). Tried in
+// rotation when the primary model returns 429/500/503. LLM_MODEL stays the
+// primary model and is still required.
+export function parseFallbackModels(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// Pick the model for a 1-based attempt, rotating through the candidates.
+export function pickAttemptModel(candidates: string[], attempt: number): string {
+  return candidates[(attempt - 1) % candidates.length];
+}
+
 // Reject if a promise takes longer than the allowed extraction time.
 class ExtractionTimeoutError extends Error {
   constructor(ms: number) {
@@ -125,9 +149,12 @@ export function createGeminiProvider(): ExtractionProvider {
   const thinkingLevel =
     rawThinking && rawThinking !== "none" ? mappedThinking : undefined;
 
+  const fallbackModels = parseFallbackModels(process.env.LLM_FALLBACK_MODELS);
+
   // Print thinking info at start of extraction
   const thinkingDesc = thinkingLevel ?? "none (default)";
   console.log(`thinking: ${thinkingDesc}`);
+  console.log(`models: ${[modelName, ...fallbackModels].join(", ")}`);
 
   const client = new GoogleGenAI({ apiKey });
 
@@ -176,8 +203,14 @@ Rules:
 - If the file contains more than one invoice or document, extract the first one and say so in documentNotes.
 `;
 
-      // HTTP 429/503 retry loop: up to 5 attempts
-      for (let attempt = 1; attempt <= HTTP_RETRY_MAX; attempt++) {
+      // HTTP 429/503 retry loop: up to 5 attempts. Attempts rotate through
+      // LLM_MODEL and LLM_FALLBACK_MODELS so one overloaded model (503) does
+      // not fail the upload when another model can answer.
+      let candidates = [modelName, ...fallbackModels];
+      let attempt = 0;
+      while (attempt < HTTP_RETRY_MAX) {
+        attempt++;
+        const currentModel = pickAttemptModel(candidates, attempt);
         try {
           // Build the generateConfig with optional thinkingConfig
           const generateConfig: any = {
@@ -203,7 +236,7 @@ Rules:
           // Using the same call shape as testRealExtraction.ts
           const response = await withTimeout(
             client.models.generateContent({
-              model: modelName,
+              model: currentModel,
               // Using the same call shape as testRealExtraction.ts
               contents: [
                 { role: "user", parts: [{ text: systemPrompt }, { inlineData: { mimeType, data: bytes.toString("base64") } }] },
@@ -249,17 +282,25 @@ Rules:
 
           const httpRetryable = error.status === 429 || error.status === 500 || error.status === 503;
 
+          // Daily quota exhausted: waiting will not help (the API asks for hours).
+          // Drop this model and try the next candidate; fail fast if none remain.
+          if (httpRetryable && isDailyQuotaError(error)) {
+            if (candidates.length > 1) {
+              candidates = candidates.filter((m) => m !== currentModel);
+              attempt--; // a quota skip does not consume one of the 5 attempts
+              console.log(`Model ${currentModel} daily quota exhausted; trying: ${candidates.join(", ")}`);
+              continue;
+            }
+            // Fix doubled "Extraction failed:" - only appear once
+            const errMsg = error.message.startsWith("Extraction failed:")
+              ? error.message
+              : `Extraction failed: ${error.message}`;
+            throw new Error(errMsg);
+          }
+
           // --- HTTP 429/503 retry loop (up to 5 attempts) ---
           if (httpRetryable) {
-            // Print one line per retry with attempt number, status, and wait time in seconds
-            const waitTimeSec = getHttpRetryDelaySec(attempt, error);
-            console.log(`Attempt ${attempt} retryable: status: ${error.status}, wait: ${waitTimeSec}s`);
-
-            // Wait the appropriate time
-            const waitTimeMs = getHttpRetryDelaySec(attempt, error) * 1000;
-            await new Promise((resolve) => setTimeout(resolve, waitTimeMs));
-
-            // If this is the last attempt (attempt 5), throw
+            // If this is the last attempt (attempt 5), throw without waiting
             if (attempt === HTTP_RETRY_MAX) {
               // Fix doubled "Extraction failed:" - only appear once
               const errMsg = error.message.startsWith("Extraction failed:")
@@ -267,6 +308,14 @@ Rules:
                 : `Extraction failed: ${error.message}`;
               throw new Error(errMsg);
             }
+
+            // Print one line per retry with attempt number, status, and wait time in seconds
+            const waitTimeSec = getHttpRetryDelaySec(attempt, error);
+            console.log(`Attempt ${attempt} retryable: status: ${error.status}, wait: ${waitTimeSec}s`);
+
+            // Wait the appropriate time
+            const waitTimeMs = waitTimeSec * 1000;
+            await new Promise((resolve) => setTimeout(resolve, waitTimeMs));
 
             // Otherwise, continue to next attempt
             continue;

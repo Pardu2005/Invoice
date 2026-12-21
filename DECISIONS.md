@@ -35,7 +35,11 @@ A running log of the decisions that shape the tool. Each one says what was decid
 
 - **The LLM only extracts; it never decides the verdict.**
 - **Model ID is read strictly from `LLM_MODEL`** and the provider throws if it is missing. No
-  silent fallback to another model, so the deployed behaviour is always explicit.
+  hard-coded model name, so the deployed behaviour is always explicit. Optional
+  `LLM_FALLBACK_MODELS` (comma-separated) rotates through extra models when the primary returns a
+  retryable 429/500/503 — added after the live demo hit repeated 503 "high demand" errors on a
+  single free-tier model. A 429 that says the daily quota is exhausted skips that model
+  immediately (or fails fast when no candidate remains) instead of sleeping through the backoff.
 - **Prompt text is copied verbatim** from the frozen reference script
   `scripts/testRealExtraction.ts` into `lib/llmProvider.ts` so there is a single source of truth
   for the prompt wording.

@@ -145,7 +145,8 @@ Environment variables:
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `GEMINI_API_KEY` | yes (for real extraction) | Google AI Studio key |
-| `LLM_MODEL` | yes | Exact model ID, e.g. `gemini-3.8-flash`; no fallback |
+| `LLM_MODEL` | yes | Exact model ID, e.g. `gemini-3.8-flash`; no hard-coded fallback |
+| `LLM_FALLBACK_MODELS` | no | Comma-separated extra model IDs tried in rotation when the primary returns 429/500/503. A daily-quota 429 drops that model immediately; if none remain the upload fails fast with `extraction_failed`. |
 | `LLM_PROVIDER` | no | Defaults to `gemini` |
 | `LLM_THINKING_LEVEL` | no | Leave unset (or `none`) to omit `thinkingConfig`, matching the reference script. `low`/`medium`/`high` are sent as `thinkingLevel`. With `low` the model exceeded the 240 s timeout on `01`; with it omitted the same file completed in 174 s. |
 | `TURSO_DATABASE_URL` | production | If unset, uses `file:local.db` |
