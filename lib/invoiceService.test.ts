@@ -166,6 +166,29 @@ describe("invoiceService", () => {
     expect(ids).not.toContain("possible-duplicate");
   });
 
+  it("a BLOCKED duplicate copy does not make the original invoice's re-check BLOCKED", async () => {
+    const original = await upload("original-with-copy");
+    expect(original.verdict).toBe("SAFE_TO_APPROVE");
+
+    const copy = await upload("original-with-copy"); // identical bytes -> BLOCKED duplicate-file
+    expect(copy.verdict).toBe("BLOCKED");
+
+    const row = await dbModule.db.$client.execute({
+      sql: "SELECT extraction_json FROM invoices WHERE id = ?",
+      args: [original.id],
+    });
+    const extraction = JSON.parse(row.rows[0].extraction_json as string);
+
+    const result: any = await svc.recheckInvoice(original.id, {
+      vendorName: extraction.vendorName,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.invoice.verdict).toBe("SAFE_TO_APPROVE");
+    const ids = (result.checks as any[]).map((c) => c.id);
+    expect(ids).not.toContain("duplicate-file");
+    expect(ids).not.toContain("duplicate-vendor-number");
+  });
+
   it("editing total to a wrong value re-runs checks and flips verdict to NEEDS_REVIEW", async () => {
     const uploaded = await upload("edit-total");
     expect(uploaded.verdict).toBe("SAFE_TO_APPROVE");

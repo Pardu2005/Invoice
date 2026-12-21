@@ -43,6 +43,7 @@ export function buildDuplicateCheckContext(
       const conditions = [
         eq(invoices.fileHash, hash),
         ne(invoices.status, "extraction_failed"),
+        ne(invoices.status, "blocked"),
       ];
       if (excludeId) conditions.push(ne(invoices.id, excludeId));
       const rows = await queryDb
@@ -66,6 +67,7 @@ export function buildDuplicateCheckContext(
             eq(invoices.vendorNameNormalized, vendorNormalized),
             eq(invoices.invoiceNumberNormalized, invoiceNumberNormalized),
             ne(invoices.status, "extraction_failed"),
+            ne(invoices.status, "blocked"),
             ...(excludeId ? [ne(invoices.id, excludeId)] : [])
           )
         );
@@ -97,6 +99,7 @@ export function buildDuplicateCheckContext(
             gte(invoices.invoiceDate, fromStr),
             lte(invoices.invoiceDate, toStr),
             ne(invoices.status, "extraction_failed"),
+            ne(invoices.status, "blocked"),
             ...(excludeId ? [ne(invoices.id, excludeId)] : [])
           )
         );

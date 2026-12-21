@@ -113,12 +113,17 @@ export function createGeminiProvider(): ExtractionProvider {
     );
   }
 
-  const thinkingLevel = process.env.LLM_THINKING_LEVEL as
-    | "none"
-    | "low"
-    | "medium"
-    | "high"
-    | undefined;
+  // "none" (or unset) means: do not send thinkingConfig at all, matching the
+  // reference script. The API rejects the literal value "none".
+  const rawThinking = process.env.LLM_THINKING_LEVEL?.trim().toLowerCase();
+  const mappedThinking = rawThinking ? THINKING_LEVEL_MAP[rawThinking] : undefined;
+  if (rawThinking && rawThinking !== "none" && !mappedThinking) {
+    throw new Error(
+      `Unsupported LLM_THINKING_LEVEL "${rawThinking}". Use "none", "low", "medium" or "high".`
+    );
+  }
+  const thinkingLevel =
+    rawThinking && rawThinking !== "none" ? mappedThinking : undefined;
 
   // Print thinking info at start of extraction
   const thinkingDesc = thinkingLevel ?? "none (default)";
