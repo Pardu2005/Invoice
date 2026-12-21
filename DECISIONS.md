@@ -42,8 +42,12 @@ A running log of the decisions that shape the tool. Each one says what was decid
 - **Retries/timeout**: 240 s per extraction (`EXTRACTION_TIMEOUT_MS`), HTTP 429/503 retried up to
   5 attempts with backoff (respecting a `retryDelay` hint, capped), network errors up to 3
   attempts. JSON is parsed once; Zod validation failures are not retried.
-- **Failed extractions don't block retries**: rows with status `extraction_failed` are excluded
-  from all duplicate lookups, so a timed-out attempt does not make the clerk's retry BLOCKED.
+- **Failed and blocked rows don't count as duplicates**: rows with status `extraction_failed` or
+  `blocked` are excluded from all duplicate lookups, so a timed-out attempt does not block a
+  retry and a BLOCKED copy does not poison the original invoice's re-check.
+- **Thinking level**: `LLM_THINKING_LEVEL` unset or `none` omits `thinkingConfig` entirely
+  (the API rejects the literal `"none"`). The local env had `LOW`, which made real calls exceed
+  240 s; omitting it completed in 174 s.
 - **Provider interface**: `ExtractionProvider` allows swapping providers via `LLM_PROVIDER`;
   tests inject a stub provider (only in automated tests — never used by the app).
 - **Free-tier caveat**: Gemini free-tier inputs may be used to improve Google products; documented

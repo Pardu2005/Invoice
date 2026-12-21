@@ -137,6 +137,7 @@ Environment variables:
 | `GEMINI_API_KEY` | yes (for real extraction) | Google AI Studio key |
 | `LLM_MODEL` | yes | Exact model ID, e.g. `gemini-3.8-flash`; no fallback |
 | `LLM_PROVIDER` | no | Defaults to `gemini` |
+| `LLM_THINKING_LEVEL` | no | Leave unset (or `none`) to omit `thinkingConfig`, matching the reference script. `low`/`medium`/`high` are sent as `thinkingLevel`. With `low` the model exceeded the 240 s timeout on `01`; with it omitted the same file completed in 174 s. |
 | `TURSO_DATABASE_URL` | production | If unset, uses `file:local.db` |
 | `TURSO_AUTH_TOKEN` | production | Turso token; not needed for local file DB |
 
@@ -203,14 +204,32 @@ All raw runs and their real output are in [`VERIFICATION_LOG.md`](./VERIFICATION
   and logged, list filters).
 - **Type-check**: `npx tsc --noEmit` → 0 errors.
 - **Production build**: `npm run build` succeeds (Next.js 16.5.3).
-- **Real Gemini extraction** (via `scripts/testProvider.ts` and the local API smoke test): see the
-  verification log for each file actually run and the exact verdict/checks observed. Files not run
-  are explicitly marked `NOT RUN YET` — nothing is reported that was not actually executed.
+- **Real Gemini extraction through the local production server** (`npm run start`, `.env.local`):
+  - `01_clean_gst_intrastate.pdf` → `SAFE_TO_APPROVE`, all fields matching ground truth, 174 s
+    (with `thinkingConfig` omitted). With `LLM_THINKING_LEVEL=low` the same call exceeded the
+    240 s timeout; the local `.env.local` currently sets `low`, so unset it (or set `none`) for
+    faster calls. (The API rejects the literal value `"none"`; the provider now omits
+    `thinkingConfig` instead of sending it.)
+  - `08_exact_duplicate_of_01.pdf` → `BLOCKED` (`duplicateType: fileHash`) in 0.068 s, no LLM
+    call, audit logged.
+  - Edit re-check: changing total to 52,813.80 → `NEEDS_REVIEW` with `total-math`; changing back
+    → `SAFE_TO_APPROVE` with zero checks (a 1-paise change stays SAFE by the 1-minor-unit
+    tolerance). Approve/reject keep the verdict and change only status; reject without a reason
+    → 400; approve a BLOCKED invoice without an override reason → 409, with a reason → approved
+    and the reason is in the audit trail; unsupported file type → 415.
+  - `06_math_error_total.pdf` via the API: **not completed** — Gemini returned 503 three times
+    in a row and the client timed out at 280 s during retry backoff (retry waits logged as
+    5s/15s/30s). Re-run when the model is less loaded.
+- Real runs exposed and fixed four bugs: retry fallback treated ms as seconds; timeout was too
+  tight (150 s → 240 s); `thinkingLevel: "none"` was rejected by the API; and a BLOCKED duplicate
+  copy was poisoning the original invoice's re-check (blocked rows are now excluded from
+  duplicate lookups).
 
 Known gaps / honest limits:
 
 - `04_scan_noisy.jpg` real-model result: **NOT RUN YET** (expected NEEDS_REVIEW or SAFE depending
   on model confidence).
+- `06_math_error_total.pdf` real-model run through the API: **NOT COMPLETED** (Gemini 503s).
 - Real-model tests cover INR/GST invoices only; GBP is covered by stub tests.
 - No automated browser/E2E test of the UI; UI was verified by production build and API smoke test.
 - Duplicate detection is exact-normalised, not fuzzy: "ACME Ltd" and "ACME Limited" are different

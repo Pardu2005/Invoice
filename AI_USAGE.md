@@ -36,6 +36,18 @@ results.
 6. **Docs drifted from the code.** Earlier drafts described fallback model selection, cached
    extraction by hash, and "possible duplicate = BLOCKED", none of which matched the code. The
    docs were rewritten from the actual implementation.
+7. **Retry backoff units.** The 429/503 retry fallback returned milliseconds but was treated as
+   seconds, so a single 503 would have slept 5000 s. Caught in a real API run (log line
+   `wait: 5000s`), fixed, and covered by `lib/llmProvider.test.ts`.
+8. **`thinkingLevel: "none"` was sent to the API.** Gemini rejects the literal `"none"` with a
+   400. Caught in a real run, fixed so unset/`none` omits `thinkingConfig` like the reference
+   script. The local env's `low` thinking setting also pushed real calls past 240 s.
+9. **A BLOCKED duplicate copy poisoned the original's re-check.** Editing the original invoice
+   matched the blocked copy as a duplicate. Caught by a real PATCH call, fixed by excluding
+   `blocked` rows from duplicate lookups, and covered by a regression test.
+
+Real runs also caught a deploy blocker: `@google/genai` and `zod` were resolved only from a
+parent folder's `node_modules` and were missing from `package.json`.
 
 ## Guardrails I set
 
