@@ -17,9 +17,52 @@ const ALLOWED_MIME_TYPES = [
 // Extraction timeout in milliseconds (free-tier caveat: Gemini may take long)
 const EXTRACTION_TIMEOUT_MS = 150_000;
 
-// Retry configuration
-const MAX_RETRIES = 3;
-const RETRY_BACKOFF_MS = [2000, 5000]; // 2s on first retry, 5s on second
+// Retry configuration for HTTP 429/503 errors
+const HTTP_RETRY_MAX = 5;
+const HTTP_RETRY_DELAYS_MS = [5000, 15000, 30000, 60000]; // 5s, 15s, 30s, 60s between attempts
+
+// Retry configuration for network errors
+const NETWORK_RETRY_MAX = 3;
+const NETWORK_RETRY_DELAYS_MS = [2000, 5000]; // 2s, 5s between attempts
+
+// Helper: get wait time in ms for HTTP 429/503 retries
+// Checks error body for retryDelay field, caps at 90s
+function getHttpRetryDelay(error: any): number | null {
+  try {
+    const body = error.error || error.response?.data || error;
+    const retryDelay = body?.retryDelay;
+    if (retryDelay && typeof retryDelay === "string") {
+      const match = retryDelay.match(/^(\d+)s$/);
+      if (match) {
+        const seconds = parseInt(match[1]);
+        return Math.min(seconds * 1000, 90000); // cap at 90s
+      }
+    }
+  } catch {}
+  return null;
+}
+
+// Helper: get wait time in seconds for HTTP 429/503 retries
+function getHttpRetryDelaySec(attempt: number, error: any): number {
+  const retryDelayMs = getHttpRetryDelay(error);
+  if (retryDelayMs !== null) {
+    return Math.round(retryDelayMs / 1000);
+  }
+  return HTTP_RETRY_DELAYS_MS[attempt - 1] || 0;
+}
+
+// Helper: get wait time in seconds for network retries
+function getNetworkRetryDelaySec(attempt: number): number {
+  return NETWORK_RETRY_DELAYS_MS[attempt - 1] || 0;
+}
+
+// Thinking config
+const THINKING_LEVEL_MAP: Record<string, "none" | "low" | "medium" | "high"> = {
+  none: "none",
+  low: "low",
+  medium: "medium",
+  high: "high",
+};
 
 // Extraction result: exactly the Zod extractionSchema fields + rawText
 export type LLMProviderOutput = z.infer<typeof extractionSchema> & { rawText: string };
@@ -49,6 +92,17 @@ export function createGeminiProvider(): ExtractionProvider {
       "LLM_MODEL environment variable is required. Set it in .env.local (e.g. gemini-1.5-flash)"
     );
   }
+
+  const thinkingLevel = process.env.LLM_THINKING_LEVEL as
+    | "none"
+    | "low"
+    | "medium"
+    | "high"
+    | undefined;
+
+  // Print thinking info at start of extraction
+  const thinkingDesc = thinkingLevel ?? "none (default)";
+  console.log(`thinking: ${thinkingDesc}`);
 
   const client = new GoogleGenAI({ apiKey });
 
@@ -99,10 +153,29 @@ Rules:
 
       const userPrompt = `Extract the following fields from this invoice. Return ONLY valid JSON with no surrounding text, no markdown formatting, no code blocks. Use null for any field not visible.`;
 
-      // Retry loop: up to MAX_RETRIES attempts with backoff
-      let lastError: any = null;
-      for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+      // HTTP 429/503 retry loop: up to 5 attempts
+      for (let attempt = 1; attempt <= HTTP_RETRY_MAX; attempt++) {
         try {
+          // Build the generateConfig with optional thinkingConfig
+          const generateConfig: any = {
+            responseMimeType: "application/json",
+            temperature: 0,
+          };
+
+          // Add thinkingConfig if LLM_THINKING_LEVEL is set
+          if (thinkingLevel) {
+            // Map the env var value to the ThinkingConfig format
+            // The Google GenAI SDK ThinkingConfig supports:
+            // - thinkingLevel: "none" | "low" | "medium" | "high"
+            // - thinkingBudget: number (optional, in tokens)
+            generateConfig.thinkingConfig = {
+              thinkingLevel: thinkingLevel,
+              ...(process.env.LLM_THINKING_BUDGET !== undefined
+                ? { thinkingBudget: Number(process.env.LLM_THINKING_BUDGET) }
+                : {}),
+            };
+          }
+
           // Call Gemini with JSON mode - single JSON parse
           // Using the same call shape as testRealExtraction.ts
           const response = await client.models.generateContent({
@@ -111,10 +184,7 @@ Rules:
             contents: [
               { role: "user", parts: [{ text: systemPrompt }, { inlineData: { mimeType, data: bytes.toString("base64") } }] },
             ],
-            config: {
-              responseMimeType: "application/json",
-              temperature: 0,
-            },
+            config: generateConfig,
           });
 
           // Parse the JSON response ONCE (the single parse)
@@ -128,12 +198,13 @@ Rules:
           // Validate with Zod schema (single validation)
           const result = extractionSchema.safeParse(parsed);
           if (!result.success) {
-            // Validation failed - not retryable (Zod validation failure)
-            // Fix doubled "Extraction failed:" - only say it once
-            const errMsg = "Model did not return valid extraction JSON. " + result.error.issues
-              .map((i: any) => i.path.join(".") + ": " + i.message)
-              .join("; ");
-            throw new Error(errMsg);
+            // Validation failed - model didn't return expected schema, throw error
+            // Zod failures are NOT retryable
+            throw new Error(
+              `Model did not return valid extraction JSON. ${result.error.issues
+                .map((i: any) => i.path.join(".") + ": " + i.message)
+                .join("; ")}`
+            );
           }
 
           // Return the validated result + raw text
@@ -141,11 +212,8 @@ Rules:
             ...result.data,
             rawText: response.text || "",
           };
-
         } catch (error: any) {
-          lastError = error;
-
-          // Check if this error is retryable
+          // Check error type and apply appropriate retry policy
           const fetchFailed = error.message?.includes("fetch failed");
           const socketError =
             error.cause?.code === "UND_ERR_SOCKET" ||
@@ -154,29 +222,58 @@ Rules:
             error.cause?.code === "ETIMEDOUT";
 
           const httpRetryable = error.status === 429 || error.status === 500 || error.status === 503;
-          const retryable = fetchFailed || socketError || httpRetryable;
 
-          if (retryable && attempt < MAX_RETRIES) {
-            // Print one line per retry: attempt number and the error cause or status
-            const causeMsg = fetchFailed || socketError
-              ? `cause: ${error.cause?.code || error.message}`
-              : `status: ${error.status}`;
-            console.log(`Attempt ${attempt} retryable: ${causeMsg}`);
+          // --- HTTP 429/503 retry loop (up to 5 attempts) ---
+          if (httpRetryable) {
+            // Print one line per retry with attempt number, status, and wait time in seconds
+            const waitTimeSec = getHttpRetryDelaySec(attempt, error);
+            console.log(`Attempt ${attempt} retryable: status: ${error.status}, wait: ${waitTimeSec}s`);
 
-            // Apply backoff: 2s on first retry (attempt 1 -> 2), 5s on second (attempt 2 -> 3)
-            const backoff = RETRY_BACKOFF_MS[attempt - 1] || 0;
-            await new Promise((resolve) => setTimeout(resolve, backoff));
-            // Continue to next attempt
+            // Wait the appropriate time
+            const waitTimeMs = getHttpRetryDelaySec(attempt, error) * 1000;
+            await new Promise((resolve) => setTimeout(resolve, waitTimeMs));
+
+            // If this is the last attempt (attempt 5), throw
+            if (attempt === HTTP_RETRY_MAX) {
+              // Fix doubled "Extraction failed:" - only appear once
+              const errMsg = error.message.startsWith("Extraction failed:")
+                ? error.message
+                : `Extraction failed: ${error.message}`;
+              throw new Error(errMsg);
+            }
+
+            // Otherwise, continue to next attempt
             continue;
           }
 
-          // Not retryable, or exhausted retries - throw
+          // --- Network error retry loop (up to 3 attempts) ---
+          if (fetchFailed || socketError) {
+            // Print one line per retry with attempt number and wait time in seconds
+            const networkWaitTimeSec = getNetworkRetryDelaySec(attempt);
+            console.log(`Attempt ${attempt} retryable: cause: ${error.cause?.code || error.message}, wait: ${networkWaitTimeSec}s`);
+
+            // Wait the appropriate time
+            const waitTimeMs = getNetworkRetryDelaySec(attempt) * 1000;
+            await new Promise((resolve) => setTimeout(resolve, waitTimeMs));
+
+            // If this is the last attempt (attempt 3), throw
+            if (attempt === NETWORK_RETRY_MAX) {
+              // Fix doubled "Extraction failed:" - only appear once
+              const errMsg = error.message.startsWith("Extraction failed:")
+                ? error.message
+                : `Extraction failed: ${error.message}`;
+              throw new Error(errMsg);
+            }
+
+            // Otherwise, continue to next attempt
+            continue;
+          }
+
+          // Not retryable (400, 401, 403 or other) - throw immediately
           // Fix doubled "Extraction failed:" - only appear once
           const errMsg = error.message.startsWith("Extraction failed:")
             ? error.message
             : `Extraction failed: ${error.message}`;
-
-          // Zod validation failures are NOT retryable and should not wrap with "Extraction failed:"
           if (error.message.includes("Model did not return valid extraction JSON")) {
             throw new Error(error.message);
           }
@@ -184,12 +281,9 @@ Rules:
         }
       }
 
-      // Exhausted all retries - throw the last error
-      // Fix doubled "Extraction failed:" - only appear once
-      const finalMsg = lastError?.message.startsWith("Extraction failed:")
-        ? lastError.message
-        : `Extraction failed: ${lastError?.message || "Unknown error"}`;
-      throw new Error(finalMsg);
+      // Exhausted all HTTP retry attempts - throw the last error context
+      // (the catch block above already throws on the final attempt)
+      throw new Error(`Extraction failed after ${HTTP_RETRY_MAX} HTTP retry attempts`);
     },
   };
 }

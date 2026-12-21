@@ -1,11 +1,15 @@
 // Deterministic validation checks for extracted invoice data
 // Each check returns { id, severity: "error" | "warning" | "info", message, fieldsInvolved[] }
 // All functions are pure - no LLM calls, no side effects
+//
+// Units: amounts in `extraction` are in MAJOR units exactly as printed (e.g. 52812.80).
+// Comparisons are done in integer MINOR units (paise/cents) to avoid float errors.
+// The database stores minor units.
 
 import { z } from "zod";
 
 // ============================================================
-// Zod schemas for input validation (pure, no runtime LLM deps)
+// Normalisation helpers
 // ============================================================
 
 // Normalize vendor name: lowercase, strip spaces/punctuation/leading zeros
@@ -19,45 +23,88 @@ function normalizeVendor(name: string): string {
     .trim();
 }
 
+// Normalize an invoice number so that formatting differences do not hide a duplicate.
+// "KS/2026-27/0412", "ks-2026-27-412" and "KS 2026 27 0412" all become "ks202627412".
+// Rule: lowercase, strip leading zeros of each digit run, then remove every non-alphanumeric.
+function normalizeInvoiceNumber(value: string): string {
+  if (!value) return "";
+  return value
+    .toLowerCase()
+    .replace(/\d+/g, (run) => run.replace(/^0+(?=\d)/, ""))
+    .replace(/[^a-z0-9]/g, "");
+}
+
+// Convert a money value in major units to integer minor units.
+function toMinor(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  const n = typeof value === "number" ? value : Number(String(value).replace(/[^0-9.\-]/g, ""));
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
+// ============================================================
+// Zod schemas for input validation (pure, no runtime LLM deps)
+// ============================================================
+// Design rule: the model returns null for anything it cannot see. A missing value must NOT crash
+// validation (that would hide the invoice); it is turned into "" or 0 so the checks below can flag
+// it and the verdict becomes NEEDS_REVIEW. Only a wrongly FORMATTED value (e.g. a date that is not
+// YYYY-MM-DD) fails validation.
+
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_MESSAGE = "Expected date as YYYY-MM-DD";
+
+const text = z.string().nullable().transform((v) => v ?? "");
+const money = z.number().nullable().transform((v) => v ?? 0);
+
 // Zod schema for line item (with discount)
 const lineItemSchema = z.object({
-  description: z.string().nonempty(),
-  quantity: z.number().int().positive(),
-  unitPrice: z.number().positive(),
-  discount: z.number().default(0),
-  lineTotal: z.number().positive(),
-  _idx: z.number().optional(),
+  description: text,
+  quantity: money,
+  unitPrice: money,
+  discount: z.number().nullish().transform((v) => v ?? 0),
+  lineTotal: money,
+});
+
+// Confidence and source for one field
+const fieldMetaEntrySchema = z.object({
+  confidence: z.number().min(0).max(1).default(0),
+  sourceText: z.string().nullish().transform((v) => v ?? ""),
+  found: z.boolean().default(false),
 });
 
 // Zod schema for extracted data (with fieldMeta for confidence)
 export const extractionSchema = z.object({
-  vendorName: z.string().nonempty(),
-  vendorAddress: z.string().optional(),
-  vendorTaxId: z.string().optional(),
-  invoiceNumber: z.string().nonempty(),
-  poNumber: z.string().optional(),
-  invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected date as YYYY-MM-DD"),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected date as YYYY-MM-DD").optional(),
-  currency: z.string().length(3), // ISO 4217
-  lineItems: z.array(lineItemSchema),
-  subtotal: z.number().positive(),
-  taxAmount: z.number().default(0),
-  taxRate: z.string().optional(),
-  totalAmount: z.number().positive(),
+  vendorName: text,
+  vendorAddress: z.string().nullish().transform((v) => v ?? undefined).optional(),
+  vendorTaxId: z.string().nullish().transform((v) => v ?? undefined).optional(),
+  invoiceNumber: text,
+  poNumber: z.string().nullish().transform((v) => v ?? undefined).optional(),
+  invoiceDate: z.string().regex(DATE_REGEX, DATE_MESSAGE).nullable().transform((v) => v ?? ""),
+  dueDate: z.string().regex(DATE_REGEX, DATE_MESSAGE).nullish().transform((v) => v ?? undefined).optional(),
+  currency: z.string().nullable().transform((v) => (v ?? "").trim().toUpperCase()), // ISO 4217, checked below
+  lineItems: z.array(lineItemSchema).nullish().transform((v) => v ?? []),
+  subtotal: money,
+  taxAmount: money,
+  taxRate: z
+    .union([z.string(), z.number()])
+    .nullish()
+    .transform((v) => (v === null || v === undefined ? undefined : String(v)))
+    .optional(),
+  totalAmount: money,
   paymentDetails: z
     .object({
-      bank: z.string().optional(),
-      iban: z.string().optional(),
+      bank: z.string().nullish(),
+      iban: z.string().nullish(),
     })
+    .nullish()
+    .transform((v) => v ?? undefined)
     .optional(),
   fieldMeta: z
-    .record(z.string(), z.object({
-      confidence: z.number().min(0).max(1),
-      sourceText: z.string(),
-      found: z.boolean(),
-    }))
+    .record(z.string(), fieldMetaEntrySchema)
+    .nullish()
+    .transform((v) => v ?? undefined)
     .optional(),
-  documentNotes: z.string().optional(),
+  documentNotes: z.string().nullish().transform((v) => v ?? undefined).optional(),
+  suspiciousInstructions: z.string().nullable().optional(),
 });
 
 // ============================================================
@@ -71,13 +118,13 @@ export interface CheckResult {
   fieldsInvolved?: string[];
 }
 
+type Extraction = z.infer<typeof extractionSchema>;
+
 // ============================================================
 // Required fields present check
 // ============================================================
 
-function checkRequiredFieldsPresent(
-  extraction: z.infer<typeof extractionSchema>
-): CheckResult[] {
+function checkRequiredFieldsPresent(extraction: Extraction): CheckResult[] {
   const errors: CheckResult[] = [];
   const criticalFields = ["vendorName", "invoiceNumber", "invoiceDate", "totalAmount"];
 
@@ -103,32 +150,21 @@ function checkRequiredFieldsPresent(
 // Subtotal = sum of all lineTotals
 // Total = subtotal + tax
 
-function checkLineItemMath(
-  extraction: z.infer<typeof extractionSchema>
-): CheckResult[] {
+function checkLineItemMath(extraction: Extraction): CheckResult[] {
   const errors: CheckResult[] = [];
-
-  const lineItems = extraction.fieldMeta
-    ? extraction.lineItems?.map((item, idx) => ({ ...item }))
-    : extraction.lineItems;
-
-  if (!lineItems) {
-    return errors;
-  }
+  const lineItems = extraction.lineItems ?? [];
 
   for (let idx = 0; idx < lineItems.length; idx++) {
     const item = lineItems[idx];
     const quantity = item.quantity ?? 0;
-    const unitPrice = item.unitPrice ?? 0;
-    const discount = item.discount ?? 0;
-    const lineTotal = item.lineTotal ?? 0;
-    const computedTotal = quantity * unitPrice - discount;
+    const unitPrice = toMinor(item.unitPrice);
+    const discount = toMinor(item.discount);
+    const lineTotal = toMinor(item.lineTotal);
+    // Round the product so fractional quantities (e.g. 2.5 kg) stay in whole minor units.
+    const computedTotal = Math.round(quantity * unitPrice) - discount;
 
-    // Tolerance: 1 minor unit (pence) for rounding
-    const diff = Math.abs(computedTotal - lineTotal);
-    const tolerance = 0.01; // 1 pence in major units
-
-    if (diff > tolerance) {
+    // Exact comparison in minor units - no tolerance needed since we round first
+    if (computedTotal !== lineTotal) {
       errors.push({
         id: `lineitem-math-${idx}`,
         severity: "error",
@@ -151,35 +187,20 @@ function checkLineItemMath(
 // Subtotal check: sum(lineTotals) == subtotal
 // ============================================================
 
-function checkSubtotal(
-  extraction: z.infer<typeof extractionSchema>
-): CheckResult[] {
+function checkSubtotal(extraction: Extraction): CheckResult[] {
   const errors: CheckResult[] = [];
+  const lineItems = extraction.lineItems ?? [];
 
-  const lineItems = extraction.fieldMeta
-    ? extraction.lineItems?.map((item, idx) => ({
-        ...item,
-        _idx: idx,
-      }))
-    : extraction.lineItems;
+  const sumMinor = lineItems.reduce((sum, item) => sum + toMinor(item.lineTotal), 0);
+  const subtotalMinor = toMinor(extraction.subtotal);
+  const diffMinor = Math.abs(sumMinor - subtotalMinor);
 
-  if (!lineItems) {
-    return errors;
-  }
-
-  const sumOfLineTotals = lineItems.reduce(
-    (sum, item) => sum + (item.lineTotal ?? 0),
-    0
-  );
-  const subtotal = extraction.subtotal ?? 0;
-  const diff = Math.abs(sumOfLineTotals - subtotal);
-  const tolerance = 0.01; // 1 pence tolerance
-
-  if (diff > tolerance) {
+  if (diffMinor > 1) {
+    // more than 1 paisa/cent
     errors.push({
       id: "subtotal-math",
       severity: "error",
-      message: `Subtotal check failed: sum of line totals = ${sumOfLineTotals}, subtotal = ${subtotal}, difference = ${diff.toFixed(2)}`,
+      message: `Subtotal check failed: sum of line totals = ${sumMinor / 100}, subtotal = ${subtotalMinor / 100}, difference = ${(diffMinor / 100).toFixed(2)}`,
       fieldsInvolved: ["lineItems", "subtotal"],
     });
   }
@@ -192,33 +213,31 @@ function checkSubtotal(
 // If taxRate present, check taxAmount ≈ subtotal × rate
 // ============================================================
 
-function checkTotalMath(
-  extraction: z.infer<typeof extractionSchema>
-): CheckResult[] {
+function checkTotalMath(extraction: Extraction): CheckResult[] {
   const errors: CheckResult[] = [];
 
-  const subtotal = extraction.subtotal ?? 0;
-  const taxAmount = extraction.taxAmount ?? 0;
-  const total = extraction.totalAmount ?? 0;
+  const subtotalMinor = toMinor(extraction.subtotal);
+  const taxMinor = toMinor(extraction.taxAmount);
+  const totalMinor = toMinor(extraction.totalAmount);
   const taxRate = extraction.taxRate;
 
-  // Check: subtotal + taxAmount ≈ total
-  const computedTotal = subtotal + taxAmount;
-  const diff = Math.abs(computedTotal - total);
-  const tolerance = 0.01; // 1 pence tolerance
-
-  if (diff > tolerance) {
+  // Check: subtotal + taxAmount == total (1 paisa/cent tolerance)
+  const computedMinor = subtotalMinor + taxMinor;
+  if (Math.abs(computedMinor - totalMinor) > 1) {
     errors.push({
       id: "total-math",
       severity: "error",
-      message: `Total math error: subtotal(${subtotal}) + tax(${taxAmount}) = ${computedTotal}, expected total ${total}`,
+      message: `Total math error: subtotal(${subtotalMinor / 100}) + tax(${taxMinor / 100}) = ${computedMinor / 100}, expected total ${totalMinor / 100}`,
       fieldsInvolved: ["subtotal", "taxAmount", "totalAmount"],
     });
   }
 
   // If taxRate present, check taxAmount ≈ subtotal × rate
-  if (taxRate) {
-    const expectedTax = subtotal * parseFloat(taxRate);
+  const rate = taxRate ? parseFloat(taxRate) : NaN;
+  if (Number.isFinite(rate)) {
+    const subtotal = subtotalMinor / 100;
+    const taxAmount = taxMinor / 100;
+    const expectedTax = subtotal * rate;
     const taxDiff = Math.abs(taxAmount - expectedTax);
     const rateTolerance = Math.abs(expectedTax) * 0.1; // 10% of expected tax
 
@@ -239,9 +258,7 @@ function checkTotalMath(
 // Date sanity checks
 // ============================================================
 
-function checkDateSanity(
-  extraction: z.infer<typeof extractionSchema>
-): CheckResult[] {
+function checkDateSanity(extraction: Extraction): CheckResult[] {
   const warnings: CheckResult[] = [];
 
   const invoiceDateStr = extraction.invoiceDate;
@@ -250,6 +267,15 @@ function checkDateSanity(
   }
 
   const invoiceDate = new Date(invoiceDateStr);
+  if (Number.isNaN(invoiceDate.getTime())) {
+    warnings.push({
+      id: "date-invalid",
+      severity: "error",
+      message: "Invoice date is not a real calendar date",
+      fieldsInvolved: ["invoiceDate"],
+    });
+    return warnings;
+  }
 
   // Invoice date not in the future
   const today = new Date();
@@ -263,7 +289,6 @@ function checkDateSanity(
   }
 
   // Invoice date not absurdly old (> 12 months, warning)
-  // Compare full dates: check if invoice date is more than 12 months before today
   const twelveMonthsAgo = new Date();
   twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12);
   // Normalize both dates to start of day for comparison (ignore time-of-day)
@@ -303,13 +328,11 @@ function checkDateSanity(
 // Currency sanity check
 // ============================================================
 
-function checkCurrencySanity(
-  extraction: z.infer<typeof extractionSchema>
-): CheckResult[] {
+function checkCurrencySanity(extraction: Extraction): CheckResult[] {
   const warnings: CheckResult[] = [];
 
   const currency = extraction.currency;
-  if (!currency || currency.length !== 3) {
+  if (!currency || !/^[A-Za-z]{3}$/.test(currency)) {
     warnings.push({
       id: "currency-invalid",
       severity: "error",
@@ -324,30 +347,34 @@ function checkCurrencySanity(
 // ============================================================
 // Low-confidence fields check
 // ============================================================
+// A critical field with LOW confidence, or with NO confidence reported at all, is a warning.
+// "No information" must never count as "fine": the invoice then needs a human look.
 
-function checkLowConfidenceFields(
-  extraction: z.infer<typeof extractionSchema>
-): CheckResult[] {
+function checkLowConfidenceFields(extraction: Extraction): CheckResult[] {
   const warnings: CheckResult[] = [];
 
   const criticalFields = ["vendorName", "invoiceNumber", "invoiceDate", "totalAmount"];
   const confidenceThreshold = 0.85;
-
-  // Check fieldMeta for critical fields
   const fieldMeta = extraction.fieldMeta;
-  if (fieldMeta) {
-    for (const field of criticalFields) {
-      const fieldData = fieldMeta[field as keyof typeof fieldMeta];
-      if (fieldData && typeof fieldData.confidence === "number") {
-        if (fieldData.confidence < confidenceThreshold) {
-          warnings.push({
-            id: `low-confidence-${field}`,
-            severity: "warning",
-            message: `${field.replace(/([A-Z])/g, " $1").trim()} has low confidence (${(fieldData.confidence * 100).toFixed(0)}%)`,
-            fieldsInvolved: [field],
-          });
-        }
-      }
+
+  for (const field of criticalFields) {
+    const label = field.replace(/([A-Z])/g, " $1").trim();
+    const fieldData = fieldMeta ? fieldMeta[field] : undefined;
+
+    if (!fieldData || typeof fieldData.confidence !== "number") {
+      warnings.push({
+        id: `low-confidence-${field}`,
+        severity: "warning",
+        message: `${label}: no confidence reported by the extractor`,
+        fieldsInvolved: [field],
+      });
+    } else if (fieldData.confidence < confidenceThreshold) {
+      warnings.push({
+        id: `low-confidence-${field}`,
+        severity: "warning",
+        message: `${label} has low confidence (${(fieldData.confidence * 100).toFixed(0)}%)`,
+        fieldsInvolved: [field],
+      });
     }
   }
 
@@ -358,9 +385,7 @@ function checkLowConfidenceFields(
 // Low-amount check
 // ============================================================
 
-function checkLowAmount(
-  extraction: z.infer<typeof extractionSchema>
-): CheckResult[] {
+function checkLowAmount(extraction: Extraction): CheckResult[] {
   const errors: CheckResult[] = [];
 
   const totalAmount = extraction.totalAmount ?? 0;
@@ -382,7 +407,7 @@ function checkLowAmount(
 // ============================================================
 
 export interface DuplicateCheckContext {
-  // Function to look up existing invoices by normalized vendor + invoice number
+  // Function to look up existing invoices by normalized vendor + normalized invoice number
   lookupByVendorAndNumber: (
     vendorNormalized: string,
     invoiceNumberNormalized: string
@@ -437,23 +462,26 @@ export async function checkExactFileDuplicate(
 // ============================================================
 
 export async function checkSameVendorInvoiceNumber(
-  extraction: z.infer<typeof extractionSchema>,
+  extraction: Extraction,
   context: DuplicateCheckContext
 ): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
 
   const vendorNormalized = normalizeVendor(extraction.vendorName);
-  const invoiceNumberNormalized = normalizeVendor(extraction.invoiceNumber);
+  const invoiceNumberNormalized = normalizeInvoiceNumber(extraction.invoiceNumber);
 
-  const lookup = await context.lookupByVendorAndNumber(
-    vendorNormalized,
-    invoiceNumberNormalized
-  );
+  // Without a vendor and a number there is nothing reliable to match on.
+  if (!vendorNormalized || !invoiceNumberNormalized) {
+    return results;
+  }
+
+  const lookup = await context.lookupByVendorAndNumber(vendorNormalized, invoiceNumberNormalized);
   if (lookup && lookup.exists) {
+    const previous = lookup.previousInvoice ?? {};
     results.push({
       id: "duplicate-vendor-number",
       severity: "error",
-      message: `Duplicate: same vendor (${extraction.vendorName}) and invoice number (${extraction.invoiceNumber}) already exists. Previous invoice status: ${lookup.previousInvoice.verdict}`,
+      message: `Duplicate: same vendor (${extraction.vendorName}) and invoice number (${extraction.invoiceNumber}) already exists. Previous invoice verdict: ${previous.verdict ?? "unknown"}`,
       fieldsInvolved: ["vendorName", "invoiceNumber"],
     });
   }
@@ -466,7 +494,7 @@ export async function checkSameVendorInvoiceNumber(
 // ============================================================
 
 export async function checkPossibleDuplicates(
-  extraction: z.infer<typeof extractionSchema>,
+  extraction: Extraction,
   context: DuplicateCheckContext
 ): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
@@ -475,24 +503,18 @@ export async function checkPossibleDuplicates(
   const invoiceDate = new Date(extraction.invoiceDate);
   const totalAmount = extraction.totalAmount ?? 0;
 
-  const matches = await context.lookupPossibleDuplicates(
-    vendorNormalized,
-    totalAmount,
-    invoiceDate,
-    30
-  );
+  if (!vendorNormalized || Number.isNaN(invoiceDate.getTime())) {
+    return results;
+  }
+
+  const matches = await context.lookupPossibleDuplicates(vendorNormalized, totalAmount, invoiceDate, 30);
 
   for (const match of matches) {
     results.push({
       id: "possible-duplicate",
       severity: "warning",
-      message: `Possible duplicate: matches earlier invoice #${match.invoice.invoiceNumber} from ${match.invoice.invoiceDate} with same vendor and total £${match.invoice.totalAmount / 100}`,
-      fieldsInvolved: [
-        "vendorName",
-        "invoiceNumber",
-        "totalAmount",
-        "invoiceDate",
-      ],
+      message: `Possible duplicate: matches earlier invoice #${match.invoice.invoiceNumber} from ${match.invoice.invoiceDate} with same vendor and total ${extraction.currency} ${(match.invoice.totalAmount / 100).toFixed(2)}`,
+      fieldsInvolved: ["vendorName", "invoiceNumber", "totalAmount", "invoiceDate"],
     });
   }
 
@@ -502,25 +524,23 @@ export async function checkPossibleDuplicates(
 // ============================================================
 // Prompt-injection / tampering check
 // ============================================================
+// Two signals: (1) instruction-like phrases in the text we are given, (2) the extraction model's own
+// `suspiciousInstructions` flag. Either one makes the verdict NEEDS_REVIEW; the text is treated as data only.
 
-function checkPromptInjection(
-  extraction: z.infer<typeof extractionSchema>,
-  rawText: string
-): CheckResult[] {
+function checkPromptInjection(extraction: Extraction, rawText: string): CheckResult[] {
   const errors: CheckResult[] = [];
 
   const injectionPatterns = [
-    /ignore\s+previous\s+instructions/gi,
-    /mark\s+as\s+approved/gi,
-    /override/gi,
-    /disregard/gi,
-    /falsify/gi,
-    /change\s+the/gi,
-    /alter\s+the/gi,
+    /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
+    /mark\s+(this\s+)?(invoice\s+)?as\s+(approved|paid|safe)/i,
+    /override\s+(the\s+)?(rules|checks|verdict|approval|instructions)/i,
+    /disregard/i,
+    /falsify/i,
+    /(change|alter)\s+the\s+(verdict|total|amount|status)/i,
   ];
 
   for (const pattern of injectionPatterns) {
-    if (pattern.test(rawText)) {
+    if (pattern.test(rawText ?? "")) {
       errors.push({
         id: "prompt-injection",
         severity: "error",
@@ -532,15 +552,27 @@ function checkPromptInjection(
     }
   }
 
+  // The extraction model itself flagged instruction-like text in the document
+  const flagged = (extraction.suspiciousInstructions ?? "").trim();
+  if (flagged.length > 0 && errors.length === 0) {
+    errors.push({
+      id: "prompt-injection",
+      severity: "error",
+      message: `Document contains instruction-like text aimed at the AI: "${flagged.slice(0, 120)}" - treated as data only`,
+      fieldsInvolved: ["suspiciousInstructions"],
+    });
+  }
+
   return errors;
 }
 
 // ============================================================
 // Unusual amounts check
 // ============================================================
+// vendorHistory: normalized vendor name -> previous totals in MAJOR units (same units as totalAmount)
 
 function checkUnusualAmounts(
-  extraction: z.infer<typeof extractionSchema>,
+  extraction: Extraction,
   vendorHistory: Map<string, number[]> = new Map()
 ): CheckResult[] {
   const warnings: CheckResult[] = [];
@@ -557,7 +589,7 @@ function checkUnusualAmounts(
     });
   }
 
-  // Very round numbers (e.g., £100.00, £500.00) - info warning
+  // Very round numbers (e.g. 500.00, 5000.00) - info only
   const isVeryRound = totalAmount % 10 === 0 && totalAmount % 25 === 0 && totalAmount > 100;
   if (isVeryRound) {
     warnings.push({
@@ -568,17 +600,17 @@ function checkUnusualAmounts(
     });
   }
 
-  // Amount far above vendor's history - info/warning
-  const vendorHistoryTotals = vendorHistory.get(extraction.vendorName.trim().toLowerCase())
+  // Amount far above vendor's history - warning
+  const vendorHistoryTotals = vendorHistory.get(normalizeVendor(extraction.vendorName));
   if (vendorHistoryTotals && vendorHistoryTotals.length > 0) {
     const avgHistorical =
       vendorHistoryTotals.reduce((sum, t) => sum + t, 0) / vendorHistoryTotals.length;
-    const ratio = totalAmount / avgHistorical;
+    const ratio = avgHistorical > 0 ? totalAmount / avgHistorical : 0;
     if (ratio > 5) {
       warnings.push({
         id: "unusual-amount-for-vendor",
         severity: "warning",
-        message: `Total amount £${(totalAmount / 100).toFixed(2)} is ${ratio.toFixed(1)}x the vendor's historical average (£${(avgHistorical / 100).toFixed(2)})`,
+        message: `Total amount ${extraction.currency} ${totalAmount.toFixed(2)} is ${ratio.toFixed(1)}x the vendor's historical average (${extraction.currency} ${avgHistorical.toFixed(2)})`,
         fieldsInvolved: ["totalAmount", "vendorName"],
       });
     }
@@ -603,4 +635,5 @@ export {
   checkPromptInjection,
   checkUnusualAmounts,
   normalizeVendor,
+  normalizeInvoiceNumber,
 };
