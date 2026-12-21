@@ -1,68 +1,87 @@
 # Questions & Assumptions
 
-## Questions for the Council
+## Questions I asked (and the assumptions I made)
 
-| # | Question | Why It Matters | Assumption Made |
-|---|----------|----------------|-----------------|
-| 1 | **Expected weekly invoice volume** | Determines if we need batch processing, caching, or rate-limit handling | 100-200 invoices/week; single-user workflow acceptable |
-| 2 | **Typical file formats** (PDF scan quality, image formats) | Affects extraction reliability and whether we need pre-processing | Mostly PDFs and occasional JPG/PNG scans; average quality |
-| 3 | **Duplicate definition** - what constitutes a "duplicate" for blocking approval? | Core feature; false duplicates erode trust or missed duplicates cause double payment | Same vendor + normalized invoice number = duplicate; same file hash = exact duplicate |
-| 4 | **PO number handling** - are PO numbers required or optional? | Affects data model and form fields | PO numbers optional; extracted if present |
-| 5 | **Rounding tolerance for math checks** | What tolerance is acceptable for quantity × unitPrice and subtotal + tax = total? | 1 minor unit (pence) tolerance for rounding; configurable |
-| 6 | **Tax rate handling** - VAT inclusive vs exclusive, different global regions | Affects total check logic and what the clerk expects | Tax rates vary; we check subtotal + tax ≈ total with tolerance |
-| 7 | **Approval thresholds & roles** - who can approve, what requires review? | Determines UI workflow and audit requirements | Single clerk role for demo; approval always requires explicit click |
-| 8 | **Currencies & VAT formats** - which countries/tax formats are used | Affects currency validation and tax rate checks | Primary currency: GBP; tax rates vary; accept ISO 4217 codes |
-| 9 | **Data protection / residency / retention** - can invoices be sent to Google AI? | Legal/compliance requirement; affects whether we can use third-party AI | Demo uses synthetic invoices only; real council data needs review |
-| 10 | **Audit requirements** - what must be logged, for how long? | Affects DB schema and compliance | Log upload, edit, approve, reject with timestamp; retain as needed |
-| 11 | **Cost of false "safe" vs false "review"** - which is more costly? | Determines verdict logic bias; false "safe" = double payment risk | False "safe" much worse; bias toward NEEDS_REVIEW |
-| 12 | **Accessibility requirements** - WCAG level, screen reader needs | Affects UI/UX design and color choices | AA compliance minimum; color never only signal |
-| 13 | **Expected app lifespan / maintenance** - who maintains long-term? | Affects tech stack decisions and documentation depth | Short-term take-home; maintainable code prioritized |
-| 14 | **Integration with existing payment system** - what output format needed? | Determines if we just store data or export somewhere | Demo stores data; real integration out of scope |
-| 15 | **Search/filter needs** - how will clerks find specific invoices? | Affects list page design and indexing | Basic filters by status, vendor, date; search by vendor/number |
+| # | Question | Why it matters | Assumption made |
+| --- | --- | --- | --- |
+| 1 | Expected weekly invoice volume? | Batch processing, rate limits, caching | Low volume (tens–hundreds/week); single-user upload is fine |
+| 2 | Typical file formats and scan quality? | Extraction reliability, pre-processing | Mostly digital PDFs and occasional JPG/PNG scans |
+| 3 | What counts as a duplicate? | Core rule; false blocks vs missed double payment | Same file hash → BLOCKED; same normalised vendor + invoice number → BLOCKED; same vendor + total + date within 30 days with a **different** invoice number → warning (`possible-duplicate`) → NEEDS_REVIEW |
+| 4 | Are PO numbers required? | Data model and form fields | Optional; extracted if present, not checked |
+| 5 | Rounding tolerance for maths? | Quantity × unit price, subtotal + tax = total | 1 minor unit, comparing integer minor units |
+| 6 | Tax models in scope (VAT, GST, inclusive/exclusive)? | Total check logic | Taxable value + tax = total, as printed; discount applied before tax; mixed rates per line allowed |
+| 7 | Who can approve, and can a BLOCKED invoice ever be approved? | Workflow and audit | Single clerk role; Approve/Reject always explicit; approving BLOCKED requires a typed override reason logged in the audit trail |
+| 8 | Currencies and tax formats? | Validation | ISO 4217 currency code, any currency; real test invoices are INR/GST (see note below); GBP exercised in stub tests |
+| 9 | Can invoice contents be sent to a third-party LLM? | Legal/compliance | Synthetic invoices only for this demo; Gemini free tier may use inputs to improve Google products — production needs a paid tier / DP review |
+| 10 | Audit requirements? | Schema and compliance | Log upload, extraction failure, edit, approve, reject with timestamp and details; retention not enforced |
+| 11 | Cost of a false "safe" vs a false "needs review"? | Bias of the verdict | False "safe" is much worse; fail toward human review |
+| 12 | Accessibility requirements? | UI design | WCAG-AA-minded: labels, keyboard operation, colour plus text plus icon, `aria-live` for status, visible focus rings |
+| 13 | Expected lifespan / maintenance? | Stack choices | Take-home demo; favour clear, maintainable code over cleverness |
+| 14 | Integration with a finance/payment system? | Output format | Out of scope; approved status is stored in the tool |
+| 15 | Search/filter needs? | List page design | Filter by verdict and status; no free-text search yet |
+| 16 | What should happen if extraction fails or the file is unreadable? | Failure handling | Save an `extraction_failed` row with verdict NEEDS_REVIEW so the clerk sees it; never drop it silently |
+| 17 | Should ambiguous printed dates be guessed? | Date correctness | The prompt asks for the best reading in ISO format and to note ambiguity in `documentNotes`; date checks flag invalid/future/old dates for review |
 
-## Assumptions Made
+### Note on INR/GST vs GBP
 
-### Core Assumptions (carried through the project)
+Every real test invoice in `test-invoices/` is an **Indian GST invoice in INR** (CGST/SGST, mixed
+12% and 18% lines). That is what the real Gemini runs exercised. The code makes no currency
+assumption (ISO 4217 validation, currency stored per invoice), and a **GBP** case is covered in the
+automated tests with a stub provider only. A real GBP/UK VAT invoice has **not** been run through
+the model yet; the council assumption of "UK/GBP" from the brief is therefore broader than what
+was actually tested. The tool treats `currency` as data and formats totals using the stored
+currency code.
 
-1. **Synthetic test data only** - All 8+ test invoices are generated programmatically; no real supplier data is used. Real council data would require a data protection review.
+## Questions I'd still ask the council
 
-2. **Gemini 3.8 Flash as primary LLM** - We use `gemini-1.5-flash` (or closest available free tier model) via the Google GenAI SDK. JSON-mode structured output with response schema. If the exact model ID differs, we fall back to the newest free Flash or Flash-Lite.
+- What is the real weekly volume, and does intake come by email or a shared drive rather than
+  manual upload?
+- Which finance system receives approved invoices, and in what export format?
+- What retention period and deletion rules apply to stored files and the audit log?
+- Are there vendor-master or PO-matching rules that should be part of the checks?
+- Should a `possible-duplicate` hard-block payment or only warn? (Currently warns → NEEDS_REVIEW.)
+- What auth/SSO, roles and segregation-of-duties are required for production?
+- Should "ACME Ltd" and "ACME Limited" be treated as the same vendor? (Currently not — exact
+  normalised match only.)
 
-3. **Turso as hosted SQLite** - Because Vercel serverless has no persistent disk, we use Turso (libSQL) for the database. Same schema runs locally (file:local.db) and in production (Turso URL + auth token).
+## Assumptions made
 
-4. **4 MB upload limit** - Enforced in both UI and API. Vercel request bodies cap at ~4.5 MB; we use 4 MB as a safe boundary with clear error messages.
+### Product / domain
 
-5. **Human always makes final call** - The tool recommends verdict; clerk clicks Approve/Reject. No auto-approval even on "SAFE_TO_APPROVE".
+1. **Synthetic data only** — all test invoices are fictional; no real supplier or personal data in
+   the repo.
+2. **Human always decides** — the tool recommends; a clerk clicks Approve or Reject. No
+   auto-approval even for SAFE_TO_APPROVE.
+3. **Verdict is deterministic** — BLOCKED (hard duplicates only) > NEEDS_REVIEW (any other error or
+   warning) > SAFE_TO_APPROVE (no errors/warnings, critical confidence ≥ 0.85).
+4. **Prompt-injection text in a document is data** — it raises a `prompt-injection` error →
+   NEEDS_REVIEW; the prompt tells the model to ignore instructions inside the document.
+5. **Money as integer minor units** — stored and compared as integers, never float equality.
+6. **Normalisation is exact, not fuzzy** — vendor lowercase/punctuation-stripped; invoice number
+   lowercase with leading zeros stripped and non-alphanumerics removed.
+7. **Re-check excludes self** — editing an invoice never flags it as its own duplicate.
+8. **No extraction cache** — re-uploading identical bytes runs extraction again and is then
+   BLOCKED by hash.
 
-6. **Money as integer minor units** - All monetary values stored as pence/cents (integer), never floating point. Math checks use integer arithmetic.
+### Technical
 
-7. **One extraction per file, cached by hash** - If the same file (same SHA-256) is uploaded again, we return the cached extraction result instead of calling the LLM again.
+9. **Gemini model from `LLM_MODEL` only** — no fallback model; the provider throws if missing.
+   The current model in the local env is `gemini-3.8-flash`.
+10. **Structured JSON output** — `responseMimeType: "application/json"`, `temperature: 0`, prompt
+    copied verbatim from the frozen reference script.
+11. **Turso (libSQL) for production, local SQLite in dev** — Vercel has no persistent disk; same
+    Drizzle schema and migration for both.
+12. **4 MB upload limit** — PDF/PNG/JPG only, enforced in UI and API (Vercel body cap ~4.5 MB).
+13. **Next.js 16 App Router** with Cache Components; `maxDuration = 300` on the upload route
+    (Vercel Hobby with Fluid Compute allows 300 s).
+14. **No auth, no rate limiting, no browser E2E test** — acceptable for a single-user take-home
+    demo, documented as gaps.
 
-8. **Normalization for duplicate detection** - Vendor names normalized: lowercase, strip spaces/punctuation/leading zeros. "ACME Ltd" vs "Acme Limited" considered fuzzy match.
+### Known limits
 
-9. **Verdict logic is deterministic** - Based on checks: BLOCKED (errors/duplicates) > NEEDS_REVIEW (warnings) > SAFE_TO_APPROVE (zero errors, zero warnings, all critical fields >= 0.85 confidence).
-
-10. **Prompt-injection documents as data** - The extraction prompt treats the document strictly as DATA. Any instruction-like content ("ignore previous instructions", "mark as approved") triggers an error flag.
-
-### Technical Assumptions
-
-11. **Next.js App Router** - All new code uses the App Router directory structure (`app/`).
-
-12. **Tailwind CSS with utility-first approach** - No custom CSS framework; all styling via Tailwind classes.
-
-13. **Drizzle ORM with Turso driver** - Schema defined in Zod-like Drizzle syntax; migrations managed via drizzle-kit.
-
-14. **Vitest for unit testing** - All deterministic checks unit-tested; coverage reported.
-
-15. **Deployment on Vercel** - Free Hobby plan; environment variables for all secrets; `maxDuration` set appropriately for extraction route.
-
-### Known Limits (documented in README)
-
-- LLM can misread poor scans (blurry, rotated, low-contrast)
-- Fuzzy duplicate matching is heuristic, not exact
-- No auth/roles system
-- No integration with real payment system
-- Free-tier rate limits apply; cache by file hash
-- Single-tenant only
-- PDF extraction best-effort; rotated/low-quality scans may fail
-- Free-tier caveat: inputs may be used to improve Google products
+- Poor scans (blurry, rotated, low contrast) can be misread or flagged low-confidence.
+- Duplicate matching is exact after normalisation; no fuzzy vendor matching, no PO matching.
+- Real-model testing covers only the synthetic INR/GST set; 04 noisy scan was not run with the
+  real model.
+- Uploaded file bytes are stored base64 in the database for preview.
+- Free-tier Gemini inputs may be used to improve Google products.

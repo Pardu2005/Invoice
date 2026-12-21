@@ -133,8 +133,8 @@ async function upload(
         invoiceDate: { confidence: 1.0, sourceText: "15 Jan 2026", found: true },
         totalAmount: { confidence: 1.0, sourceText: "£600.00", found: true },
       },
-      documentNotes: null,
-      suspiciousInstructions: null,
+      documentNotes: undefined,
+      suspiciousInstructions: undefined,
       rawText: "",
     }),
   };

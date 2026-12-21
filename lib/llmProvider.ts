@@ -43,17 +43,36 @@ function getHttpRetryDelay(error: any): number | null {
 }
 
 // Helper: get wait time in seconds for HTTP 429/503 retries
-function getHttpRetryDelaySec(attempt: number, error: any): number {
+export function getHttpRetryDelaySec(attempt: number, error: any): number {
   const retryDelayMs = getHttpRetryDelay(error);
   if (retryDelayMs !== null) {
     return Math.round(retryDelayMs / 1000);
   }
-  return HTTP_RETRY_DELAYS_MS[attempt - 1] || 0;
+  // Fallback delays are stored in milliseconds; the caller logs/uses seconds.
+  return Math.round((HTTP_RETRY_DELAYS_MS[attempt - 1] || 0) / 1000);
 }
 
 // Helper: get wait time in seconds for network retries
-function getNetworkRetryDelaySec(attempt: number): number {
-  return NETWORK_RETRY_DELAYS_MS[attempt - 1] || 0;
+export function getNetworkRetryDelaySec(attempt: number): number {
+  return Math.round((NETWORK_RETRY_DELAYS_MS[attempt - 1] || 0) / 1000);
+}
+
+// Reject if a promise takes longer than the allowed extraction time.
+class ExtractionTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`Extraction timed out after ${Math.round(ms / 1000)}s`);
+    this.name = "ExtractionTimeoutError";
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ExtractionTimeoutError(ms)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 // Thinking config
@@ -176,14 +195,17 @@ Rules:
 
           // Call Gemini with JSON mode - single JSON parse
           // Using the same call shape as testRealExtraction.ts
-          const response = await client.models.generateContent({
-            model: modelName,
-            // Using the same call shape as testRealExtraction.ts
-            contents: [
-              { role: "user", parts: [{ text: systemPrompt }, { inlineData: { mimeType, data: bytes.toString("base64") } }] },
-            ],
-            config: generateConfig,
-          });
+          const response = await withTimeout(
+            client.models.generateContent({
+              model: modelName,
+              // Using the same call shape as testRealExtraction.ts
+              contents: [
+                { role: "user", parts: [{ text: systemPrompt }, { inlineData: { mimeType, data: bytes.toString("base64") } }] },
+              ],
+              config: generateConfig,
+            }),
+            EXTRACTION_TIMEOUT_MS
+          );
 
           // Parse the JSON response ONCE (the single parse)
           let parsed: any = null;
