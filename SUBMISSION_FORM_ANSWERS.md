@@ -39,4 +39,4 @@ The rules I stuck to: never report a result I didn't actually run (if it wasn't 
 
 ## Hours spent (optional)
 
-[Pardu to fill in — actual hours were not tracked in this session.]
+About 20 hours in total — roughly 10 hours on Sunday and 10 hours on Monday.
