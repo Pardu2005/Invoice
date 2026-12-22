@@ -66,8 +66,11 @@ currency code.
 
 ### Technical
 
-9. **Gemini model from `LLM_MODEL` only** — no fallback model; the provider throws if missing.
-   The current model in the local env is `gemini-3.8-flash`.
+9. **Gemini model from `LLM_MODEL` only** — the primary model is read strictly from `LLM_MODEL`
+   and the provider throws if missing. Optional `LLM_FALLBACK_MODELS` rotates extra models across
+   retry attempts on retryable errors (429/500/503); a daily-quota 429 drops that model immediately.
+   The live deployment uses `gemini-3.5-flash-lite` with fallbacks
+   `gemini-4-helium,gemini-3.1-flash-lite`.
 10. **Structured JSON output** — `responseMimeType: "application/json"`, `temperature: 0`, prompt
     copied verbatim from the frozen reference script.
 11. **Turso (libSQL) for production, local SQLite in dev** — Vercel has no persistent disk; same
