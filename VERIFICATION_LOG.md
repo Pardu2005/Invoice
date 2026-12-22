@@ -581,3 +581,33 @@ Real runs on <https://invoice-ibsl.vercel.app/>:
 - The `extraction_failed` rows from the failed attempts were deleted from Turso. Live list:
   `01` SAFE_TO_APPROVE, `06` NEEDS_REVIEW, `test_invoice_with_flaws` NEEDS_REVIEW, duplicate `01`
   BLOCKED.
+
+## 12. API key rotation and live re-verification, 2026-12-22
+
+`GEMINI_API_KEY` was replaced on Vercel (Production + Preview) with a key from a new Google
+Cloud project; `LLM_MODEL` and `LLM_FALLBACK_MODELS` were left unchanged
+(`gemini-3.5-flash-lite`, `gemini-4-helium,gemini-3.1-flash-lite`). The key value is not recorded
+here. The local `.env.local` was updated to the same key (gitignored). Redeployed with
+`vercel deploy --prod --yes` -> `invoice-ibsl-nmyov70ri-arena-897d.vercel.app` READY.
+
+Real upload on <https://invoice-ibsl.vercel.app/> after the rotation:
+
+```
+POST /api/invoices  (test-invoices/04_scan_noisy.jpg, image/jpeg)
+upload04 HTTP 201 in 8.597626s
+{
+ "id": "4f5fe1c7-d5eb-45f8-9bd0-e92604f54fc3",
+ "fileHash": "c41263af69f6655f793ab810a406a8802d47e2b53dc7561c060acc0b5ff4e72e",
+ "vendor": "godavari office furniture co",
+ "invoice": "gof197",
+ "total": 18950800,
+ "date": "2026-12-07",
+ "verdict": "SAFE_TO_APPROVE",
+ "status": "pending"
+}
+```
+
+Same file hash, vendor, invoice number, date and total as the recorded local `gemini-3.8-flash`
+run in section 5l. Runtime logs for the request show
+`models: gemini-3.5-flash-lite, gemini-4-helium, gemini-3.1-flash-lite` and no retry lines, i.e.
+the primary model answered on attempt 1 with the new key. Live list now has 9 rows.
