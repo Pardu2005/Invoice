@@ -5,7 +5,7 @@ Only real runs are recorded here, with raw terminal output. Anything not execute
 
 | Check | Result |
 | --- | --- |
-| `npm test -- --run` | PASS — 5 files, 73 tests |
+| `npm test -- --run` | PASS - 5 files, 73 tests (77 after the 4 fallback/quota tests added in section 11) |
 | `npx tsc --noEmit` | PASS — 0 errors |
 | `npm run build` | PASS |
 | `drizzle-kit migrate` (local SQLite) | PASS |
@@ -17,8 +17,8 @@ Only real runs are recorded here, with raw terminal output. Anything not execute
 | UI pages + file endpoint via local production server | PASS — `/`, `/invoices`, `/invoices/[id]`, `/file` all HTTP 200 |
 | `npm run lint` | FAIL — pre-existing `no-explicit-any` / `require()` issues, see section 8 (not a gate) |
 | Real Gemini extraction, `04_scan_noisy.jpg` | PASS — see 5l |
-| Turso production migration | NOT RUN YET — no production credentials |
-| Vercel deploy + deployed smoke test | NOT RUN YET — not deployed from this environment |
+| Turso production migration | PASS - see section 10 |
+| Vercel deploy + deployed smoke test | PASS - see sections 10 and 11 |
 | Browser E2E test | NOT RUN YET — no Playwright suite |
 
 ---
