@@ -351,3 +351,8 @@ Deployment notes (as of 2026-12-22):
 - A full working-session transcript (HTML + PDF, secrets redacted) is in
   [`SESSION_TRANSCRIPT.pdf`](./SESSION_TRANSCRIPT.pdf) / [`SESSION_TRANSCRIPT.html`](./SESSION_TRANSCRIPT.html),
   and a condensed summary in [`SESSION_SUMMARY.md`](./SESSION_SUMMARY.md).
+- Combined Claude + OpenCode transcripts (clean chronological and by-topic, secrets redacted):
+  [`COMBINED_CHAT_TRANSCRIPT_clean.pdf`](./COMBINED_CHAT_TRANSCRIPT_clean.pdf) and
+  [`COMBINED_CHAT_TRANSCRIPT_by_topic.pdf`](./COMBINED_CHAT_TRANSCRIPT_by_topic.pdf) (HTML versions
+  alongside). The text for the submission form is in
+  [`SUBMISSION_FORM_ANSWERS.md`](./SUBMISSION_FORM_ANSWERS.md).
