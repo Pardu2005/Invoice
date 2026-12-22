@@ -54,7 +54,7 @@
       <tr><td>Live demo</td><td>https://invoice-ibsl.vercel.app/</td></tr>
       <tr><td>Source</td><td>https://github.com/Pardu2005/Invoice (branch <code>main</code>)</td></tr>
       <tr><td>Stack</td><td>Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · Drizzle ORM + libSQL/Turso · Google Gemini (@google/genai) · Zod 4 · Vitest</td></tr>
-      <tr><td>Exported</td><td>22 December 2026, ~07:10 IST</td></tr>
+      <tr><td>Exported</td><td>22 December 2026, ~07:35 IST</td></tr>
     </table>
   </div>
 </div>
@@ -642,7 +642,163 @@ vercel logs --since 1h:
   <p>DB check: 8 rows, the new one is <code>good_invoice.pdf</code> (07:00 IST) — extracted by the first model, <code>SAFE_TO_APPROVE</code>, 192500 minor units USD, and it was approved. On the key: the current key still works (that upload succeeded on the first model), but its free-tier quota window ends at 13:30 IST today, so for the 9:00–13:30 review window a new key from a new Google Cloud project is still the safer choice; a key from the same project would not reset anything. This transcript (HTML + PDF) was produced for download and upload.</p>
 </div>
 
-<div class="part">PART C — State of the project at export time (22 Dec 2026, ~07:10 IST)</div>
+<div class="msg tool-msg">
+  <div class="who tool">Tool — transcript PDF built and committed (22 Dec 2026, 07:08–07:10 IST)</div>
+<pre>chrome --headless=new --print-to-pdf=SESSION_TRANSCRIPT.pdf SESSION_TRANSCRIPT.html
+→ 426385 bytes written, header %PDF-
+pdfjs-dist check → pages: 15, page 1 + last page text intact
+secret scan of SESSION_TRANSCRIPT.html for API key / token patterns → no matches
+git commit → a5fa1ae docs: add full session transcript (HTML + 15-page PDF) for the review team
+git push → 4e858f4..a5fa1ae main -> main
+copy → C:\Users\pardu\Downloads\SmartDocs_Session_Transcript.pdf</pre>
+</div>
+<div class="msg assistant-msg">
+  <div class="who assistant">Assistant</div>
+  <p>Transcript ready (15-page PDF, 426 KB) and pushed as <code>a5fa1ae</code>: PDF at
+  https://github.com/Pardu2005/Invoice/blob/main/SESSION_TRANSCRIPT.pdf, local copy in Downloads.
+  Re-checked live DB at 07:08 IST: 8 rows, unchanged since 07:05; <code>good_invoice.pdf</code>
+  succeeded on the first model. Key recommendation unchanged: new key from a new Google Cloud
+  project before 9am, since the current quota window ends 13:30 IST.</p>
+</div>
+
+<div class="msg user-msg">
+  <div class="who user">User</div>
+  <p>tell what should i do for new key procedure should i update in .env file and in env variables? also can we keep present gemini model as its working perfect</p>
+</div>
+<div class="msg assistant-msg">
+  <div class="who assistant">Assistant</div>
+  <p><strong>New key procedure — where to put it.</strong> The live site only reads Vercel env vars;
+  <code>.env.local</code> is just for local runs and is gitignored — not needed for the deployed
+  site, and never put a real key in <code>.env.example</code> or any tracked file.</p>
+  <ol>
+    <li>Create the key in a <strong>new Google Cloud project</strong> (quota is per project): AI Studio
+    → Create API key → choose the new project → copy.</li>
+    <li>Vercel dashboard → project <code>invoice-ibsl</code> → Settings → Environment Variables →
+    <code>GEMINI_API_KEY</code> → Edit → paste → Production + Preview → Save. Prefer the dashboard
+    over pasting the key in chat.</li>
+    <li>Redeploy — env changes only apply to new deployments (dashboard Redeploy, or
+    <code>vercel deploy --prod --yes</code>).</li>
+    <li>Verify with one real upload (suggested <code>04_scan_noisy.jpg</code>, not yet in the DB).</li>
+    <li>Optionally update <code>.env.local</code> only if running locally; not needed for submission.</li>
+    <li>After the new key is verified, revoke the old key in AI Studio / Cloud Console.</li>
+  </ol>
+  <p><strong>Model — keep it as is.</strong> Keep <code>LLM_MODEL=gemini-3.5-flash-lite</code> and
+  <code>LLM_FALLBACK_MODELS=gemini-4-helium,gemini-3.1-flash-lite</code>; it is working, verified
+  live and documented. The new project gives fresh daily quota for all three models. Switching to
+  <code>gemini-3.8-flash</code> is env-only and not required.</p>
+</div>
+
+<div class="msg user-msg">
+  <div class="who user">User</div>
+  <p>[An API key was pasted here. <strong>Redacted</strong> — value not reproduced in this transcript.]</p>
+</div>
+<div class="msg tool-msg">
+  <div class="who tool">Tool — rotate key on Vercel, redeploy, verify live (22 Dec 2026, 07:1x–07:20 IST)</div>
+<pre>vercel env rm GEMINI_API_KEY production --confirm-name GEMINI_API_KEY --yes
+  → Removed production target from Environment Variable
+vercel env rm GEMINI_API_KEY preview --confirm-name GEMINI_API_KEY --yes
+  → Removed Environment Variable
+vercel env add GEMINI_API_KEY production --value &lt;redacted&gt; --yes
+vercel env add GEMINI_API_KEY preview --value &lt;redacted&gt; --yes
+vercel env ls:
+ GEMINI_API_KEY       Hidden  Secret  Preview       4s ago
+ GEMINI_API_KEY       Hidden  Secret  Production    7s ago
+ LLM_FALLBACK_MODELS  Config  Production, Preview   10h ago
+ LLM_MODEL            Config  Production, Preview   10h ago
+ TURSO_DATABASE_URL   Hidden  Secret  Production, Preview  11h ago
+ TURSO_AUTH_TOKEN     Hidden  Secret  Production, Preview  11h ago
+
+.env.local updated (GEMINI_API_KEY replaced; value not printed)
+vercel deploy --prod --yes
+  → invoice-ibsl-nmyov70ri-arena-897d.vercel.app READY · Production URL https://invoice-ibsl.vercel.app
+
+POST /api/invoices  (test-invoices/04_scan_noisy.jpg, image/jpeg)
+upload04 HTTP 201 in 8.597626s
+{
+ "id": "4f5fe1c7-d5eb-45f8-9bd0-e92604f54fc3",
+ "fileHash": "c41263af69f6655f793ab810a406a8802d47e2b53dc7561c060acc0b5ff4e72e",
+ "vendor": "godavari office furniture co",
+ "invoice": "gof197",
+ "total": 18950800,
+ "date": "2026-12-07",
+ "verdict": "SAFE_TO_APPROVE",
+ "status": "pending"
+}
+
+vercel logs --since 5m:
+2026-12-22T01:52:06.745Z | POST /api/invoices | models: gemini-3.5-flash-lite, gemini-4-helium, gemini-3.1-flash-lite
+2026-12-22T01:52:06.745Z | POST /api/invoices | thinking: none (default)
+  (no retry lines → primary model answered on attempt 1 with the new key)
+
+GET /api/invoices → 200, rows: 9 (new: 04_scan_noisy.jpg | SAFE_TO_APPROVE | pending | 18950800 | INR)
+
+git commit → 98453c2 docs: record API key rotation and live 04_scan_noisy verification
+git push → a5fa1ae..98453c2 main -> main</pre>
+</div>
+<div class="msg assistant-msg">
+  <div class="who assistant">Assistant</div>
+  <p><strong>Done — new key is live and verified.</strong> Replaced <code>GEMINI_API_KEY</code> on
+  Vercel (Production + Preview) with the new key (removed + re-added so the secret update applies),
+  updated <code>.env.local</code>; no key value was written to any tracked file or log. Redeployed
+  <code>invoice-ibsl-nmyov70ri-arena-897d.vercel.app</code> READY. Model config unchanged:
+  <code>LLM_MODEL=gemini-3.5-flash-lite</code>,
+  <code>LLM_FALLBACK_MODELS=gemini-4-helium,gemini-3.1-flash-lite</code>.</p>
+  <p>Live verification with the new key (<code>04_scan_noisy.jpg</code>): <code>HTTP 201 in 8.6 s</code>,
+  vendor <code>godavari office furniture co</code>, invoice <code>gof197</code>, total
+  <code>18950800</code> (INR 1,89,508.00), date <code>2026-12-07</code>,
+  <code>SAFE_TO_APPROVE</code> / <code>pending</code>. Logs show the models line and no retry lines —
+  primary answered on attempt 1. Live DB now 9 rows. The old key should be revoked now; the new
+  key was pasted in chat so that chat should not be shared.</p>
+  <p><strong>Fallback models — how they activate.</strong> Candidates are
+  <code>[gemini-3.5-flash-lite, gemini-4-helium, gemini-3.1-flash-lite]</code>, rotating across the
+  5 HTTP attempts: attempt 1 → primary, 2 → helium, 3 → 3.1-lite, 4 → primary, 5 → helium.</p>
+  <ul>
+    <li><strong>Normal upload:</strong> only the primary is called (1 request); fallbacks idle.</li>
+    <li><strong>Primary's daily quota expires (429 "exceeded your current quota / per day"):</strong>
+    that model is dropped instantly (no sleep, attempt not consumed) and the next model is tried
+    immediately. If helium is also exhausted it moves to 3.1-lite; if all three are exhausted it
+    fails fast in seconds as <code>extraction_failed</code> / <code>NEEDS_REVIEW</code> instead of
+    retrying for ~2 minutes.</li>
+    <li><strong>503 / transient 429 / 500:</strong> waits 5 s, tries helium on attempt 2; if that
+    fails, waits 15 s and tries 3.1-lite on attempt 3, etc.</li>
+    <li><strong>Nuance:</strong> dropped-model state is not kept across requests — after the
+    primary's daily quota is gone, each new upload still tries the primary once (fast 429, &lt;1 s),
+    drops it for that request, then succeeds on helium; no user-visible failure.</li>
+    <li>Each model has its own daily quota per Google Cloud project, so the new project gives a
+    fresh bucket for all three models.</li>
+  </ul>
+</div>
+
+<div class="msg user-msg">
+  <div class="who user">User</div>
+  <p>so now update the local and push it to git with new key and prepare a downlodable transcript of chat ignoring seret keys so i can share</p>
+</div>
+<div class="msg tool-msg">
+  <div class="who tool">Tool — local env sync and transcript regeneration (22 Dec 2026, 07:25–07:35 IST)</div>
+<pre>.env.local model settings synced with production:
+  LLM_MODEL=gemini-3.5-flash-lite
+  LLM_FALLBACK_MODELS=gemini-4-helium,gemini-3.1-flash-lite
+  LLM_THINKING_LEVEL=none
+  GEMINI_API_KEY present (new key; value never printed; file is gitignored)
+
+git ls-files .env.local → (empty — .env.local is not tracked, the key is never pushed to git)
+git status --short → clean; HEAD 98453c2 (docs only pushed; secrets stay local)
+SECRET SCAN of the transcript before commit → no key/credential patterns found
+SESSION_TRANSCRIPT.html + SESSION_TRANSCRIPT.pdf regenerated (19 pages, 499 KB, ~07:35 IST)
+C:\Users\pardu\Downloads\SmartDocs_Session_Transcript.pdf updated</pre>
+</div>
+<div class="msg assistant-msg">
+  <div class="who assistant">Assistant</div>
+  <p>Local <code>.env.local</code> updated: new key (already set), plus the local model config now
+  matches production (<code>gemini-3.5-flash-lite</code>, fallbacks
+  <code>gemini-4-helium,gemini-3.1-flash-lite</code>, thinking none). <strong>The key itself is
+  not pushed to git</strong> — <code>.env.local</code> is gitignored and the new key exists only
+  there and in Vercel. What is pushed is the docs/transcript update. This regenerated transcript
+  includes the key-rotation exchange with the pasted key redacted; the key value appears nowhere in
+  the repo or the PDF.</p>
+</div>
+
+<div class="part">PART C — State of the project at export time (22 Dec 2026, ~07:35 IST)</div>
 
 <h3>C1. Live demo</h3>
 <table>
@@ -653,11 +809,13 @@ vercel logs --since 1h:
   <tr><td>Env vars (names only)</td><td><code>GEMINI_API_KEY</code>, <code>LLM_MODEL</code>, <code>LLM_FALLBACK_MODELS</code>, <code>TURSO_DATABASE_URL</code>, <code>TURSO_AUTH_TOKEN</code> (Production + Preview). <code>LLM_THINKING_LEVEL</code> unset → <code>thinkingConfig</code> omitted.</td></tr>
   <tr><td>Live models</td><td><code>LLM_MODEL=gemini-3.5-flash-lite</code>; <code>LLM_FALLBACK_MODELS=gemini-4-helium,gemini-3.1-flash-lite</code>. Switching back to <code>gemini-3.8-flash</code> is an env-var change + redeploy, no code change.</td></tr>
   <tr><td>Function limit</td><td><code>maxDuration = 300</code> on the upload route; slowest observed real extraction 174 s</td></tr>
+  <tr><td>API key</td><td>Rotated 22 Dec 2026 ~07:15 IST to a key from a new Google Cloud project (set on Vercel Production + Preview and in local <code>.env.local</code>; value not recorded). Old key to be revoked. Local <code>.env.local</code> model config synced with production.</td></tr>
 </table>
 
-<h3>C2. Live invoices in Turso (8 rows)</h3>
+<h3>C2. Live invoices in Turso (9 rows)</h3>
 <table>
   <tr><th>Created (UTC)</th><th>File</th><th>Verdict</th><th>Status</th><th>Total (minor)</th><th>Currency</th></tr>
+  <tr><td>2026-12-22 01:52:10</td><td>04_scan_noisy.jpg</td><td>SAFE_TO_APPROVE</td><td>pending</td><td>18950800</td><td>INR</td></tr>
   <tr><td>2026-12-22 01:30:22</td><td>good_invoice.pdf</td><td>SAFE_TO_APPROVE</td><td>approved</td><td>192500</td><td>USD</td></tr>
   <tr><td>2026-12-21 16:21:07</td><td>wrong_invoice.pdf</td><td>NEEDS_REVIEW</td><td>pending</td><td>1200000</td><td>INR</td></tr>
   <tr><td>2026-12-21 16:18:17</td><td>fake_invoice.pdf</td><td>NEEDS_REVIEW</td><td>extraction_failed</td><td>0</td><td>—</td></tr>
@@ -667,20 +825,23 @@ vercel logs --since 1h:
   <tr><td>2026-12-21 16:10:31</td><td>06_math_error_total.pdf</td><td>NEEDS_REVIEW</td><td>pending</td><td>7675600</td><td>INR</td></tr>
   <tr><td>2026-12-21 15:47:17</td><td>01_clean_gst_intrastate.pdf</td><td>SAFE_TO_APPROVE</td><td>approved</td><td>5281280</td><td>INR</td></tr>
 </table>
-<p class="small">Notes: <code>fake_invoice.pdf</code> is <code>extraction_failed</code> because Zod rejected
-a non-ISO invoice date (<code>Expected date as YYYY-MM-DD</code>) — validator working as intended.
+<p class="small">Notes: <code>04_scan_noisy.jpg</code> is the live verification run with the rotated API key
+(HTTP 201 in 8.6 s, primary model on attempt 1; same file hash/fields as the local run).
+<code>fake_invoice.pdf</code> is <code>extraction_failed</code> because Zod rejected a non-ISO
+invoice date (<code>Expected date as YYYY-MM-DD</code>) — validator working as intended.
 <code>01_clean_gst_intrastate.pdf</code> appears twice: the original (SAFE_TO_APPROVE) and the duplicate
 re-upload (BLOCKED, no LLM call).</p>
 
 <h3>C3. Repository state</h3>
 <table>
   <tr><th>Item</th><th>State</th></tr>
-  <tr><td>Branch / HEAD</td><td><code>main</code> @ <code>4e858f4</code> (docs: SESSION_SUMMARY.md + verification summary table sync); code commit <code>f009368</code></td></tr>
-  <tr><td>Working tree</td><td>clean (<code>git status --short</code> empty)</td></tr>
+  <tr><td>Branch / HEAD</td><td><code>main</code> @ <code>98453c2</code> (docs: API key rotation + live 04 verification) plus this transcript refresh; code commit <code>f009368</code></td></tr>
+  <tr><td>Working tree</td><td>clean after the transcript commit (<code>git status --short</code> empty)</td></tr>
   <tr><td>Gates (re-run 22 Dec 06:04 IST)</td><td><code>npx tsc --noEmit</code> exit 0 · <code>npm test -- --run</code> 5 files / 77 tests passed · <code>npm run build</code> succeeded</td></tr>
-  <tr><td>Docs</td><td><code>README.md</code>, <code>QUESTIONS_AND_ASSUMPTIONS.md</code>, <code>DECISIONS.md</code>, <code>AI_USAGE.md</code>, <code>VERIFICATION_LOG.md</code> (§1–§11), <code>SESSION_SUMMARY.md</code>, this transcript (<code>SESSION_TRANSCRIPT.html</code> / <code>SESSION_TRANSCRIPT.pdf</code>)</td></tr>
+  <tr><td>Docs</td><td><code>README.md</code>, <code>QUESTIONS_AND_ASSUMPTIONS.md</code>, <code>DECISIONS.md</code>, <code>AI_USAGE.md</code>, <code>VERIFICATION_LOG.md</code> (§1–§12), <code>SESSION_SUMMARY.md</code>, this transcript (<code>SESSION_TRANSCRIPT.html</code> / <code>SESSION_TRANSCRIPT.pdf</code>)</td></tr>
+  <tr><td>Secrets</td><td><code>.env.local</code> is gitignored and untracked; it holds the new key locally. No key, token or env value is committed or reproduced in this transcript.</td></tr>
   <tr><td>Deployment</td><td>GitHub <code>main</code> push triggers a Vercel production build; <code>vercel deploy --prod</code> used for env-var-only changes</td></tr>
-  <tr><td>Latest known production deployment</td><td><code>invoice-ibsl-5k9bmaigy-arena-897d.vercel.app</code> · Ready (Production)</td></tr>
+  <tr><td>Latest known production deployment</td><td><code>invoice-ibsl-nmyov70ri-arena-897d.vercel.app</code> · Ready (Production)</td></tr>
 </table>
 
 <h3>C4. Known limits / not run</h3>
@@ -693,15 +854,17 @@ re-upload (BLOCKED, no LLM call).</p>
   <li>Auth/roles out of scope (single tenant); file bytes stored as base64 in the DB; lint not clean (pre-existing <code>no-explicit-any</code> etc., not a gate).</li>
 </ul>
 
-<h3>C5. Quota and API-key assessment at export time</h3>
+<h3>C5. API key and fallback status at export time</h3>
 <ul>
-  <li>Quota window: resets daily at midnight Pacific = 08:00 UTC = <strong>13:30 IST</strong>. The current key's <code>gemini-3.8-flash</code> allowance (20/day) was exhausted on 21 Dec; the live <code>gemini-3.5-flash-lite</code> allowance had roughly 14 requests left in the current window (≈6 used: probes + 01 + 06 + flaws + good_invoice), then resets at 13:30 IST.</li>
+  <li><strong>Key rotated and verified.</strong> New key from a new Google Cloud project is set in Vercel (Production + Preview) and in local <code>.env.local</code>; the old key is no longer used by the app and should be revoked in Google AI Studio / Cloud Console. The new key was pasted in chat, so that chat should not be shared — this transcript redacts it.</li>
+  <li><strong>Live verification with the new key:</strong> <code>04_scan_noisy.jpg</code> → HTTP 201 in 8.6 s, <code>SAFE_TO_APPROVE</code>, primary model on attempt 1, 1 request used.</li>
+  <li><strong>Fallback behaviour:</strong> candidates <code>[gemini-3.5-flash-lite, gemini-4-helium, gemini-3.1-flash-lite]</code> rotate across the 5 HTTP attempts (1 primary, 2 helium, 3 3.1-lite, 4 primary, 5 helium). Normal uploads call only the primary. A daily-quota 429 drops that model immediately (no sleep) and moves to the next; if all three are exhausted it fails fast. A 503/transient error waits 5 s then tries the next model. Dropped-model state is per request, not persisted across uploads.</li>
+  <li><strong>Quota window:</strong> free-tier quotas reset daily at midnight Pacific = 08:00 UTC = <strong>13:30 IST</strong>; the new project starts with fresh daily quotas for all three models.</li>
   <li>What costs quota: a new upload = 1 request. What costs nothing: re-uploading the exact same bytes (<code>BLOCKED</code>), approve/reject/edit, list/review/preview.</li>
-  <li>Recommendation given: put a key generated in a <strong>new Google Cloud project</strong> into the Vercel project's <code>GEMINI_API_KEY</code> (Production + Preview) before submitting, redeploy, and run one real upload to verify it. A new key in the same project shares the same quota and does not help. Billing on the project is the only way to remove the daily cap.</li>
 </ul>
 
 <div class="footer">
-  SmartDocs invoice-extraction session transcript · exported 22 Dec 2026 ~07:10 IST · credentials, API keys, tokens and environment-variable values are redacted · live demo: https://invoice-ibsl.vercel.app/ · source: https://github.com/Pardu2005/Invoice
+  SmartDocs invoice-extraction session transcript · exported 22 Dec 2026 ~07:35 IST · credentials, API keys, tokens and environment-variable values are redacted · live demo: https://invoice-ibsl.vercel.app/ · source: https://github.com/Pardu2005/Invoice
 </div>
 
 </body>
